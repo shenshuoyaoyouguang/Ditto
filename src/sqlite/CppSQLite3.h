@@ -195,6 +195,8 @@ public:
 
     CppSQLite3Statement compileStatement(const TCHAR* szSQL);
 
+    sqlite3* GetHandle();
+
     sqlite_int64 lastRowId();
 
     void interrupt() { sqlite3_interrupt(mpDB); }

@@ -710,13 +710,12 @@ void CMainFrame::PasteOrShowGroup(int dbId, BOOL updateClipTime, BOOL activeTarg
 			m_doubleClickGroupId = -1;
 			m_doubleClickGroupStartTime = 0;
 
-			BOOL bItWas = CGetSetOptions::m_bUpdateTimeOnPaste;
+			CProcessPaste paste;
 			if (updateClipTime != -1)
 			{				
-				CGetSetOptions::m_bUpdateTimeOnPaste = updateClipTime;
+				paste.m_updateClipOrderOnPaste = updateClipTime != FALSE;
 			}
 
-			CProcessPaste paste;
 			paste.m_pastedFromGroup = pastedFromGroup;
 			paste.GetClipIDs().Add(dbId);
 
@@ -731,11 +730,6 @@ void CMainFrame::PasteOrShowGroup(int dbId, BOOL updateClipTime, BOOL activeTarg
 			}
 			paste.DoPaste();
 			theApp.OnPasteCompleted();
-
-			if (updateClipTime != -1)
-			{
-				CGetSetOptions::m_bUpdateTimeOnPaste = bItWas;
-			}
 		}
 	}
 	CATCH_SQLITE_EXCEPTION
@@ -749,17 +743,12 @@ void CMainFrame::DoDittoCopyBufferPaste(int nCopyBuffer)
 
         if(q.eof() == false)
         {
-            //Don't move these to the top
-            BOOL bItWas = CGetSetOptions::m_bUpdateTimeOnPaste;
-            CGetSetOptions::m_bUpdateTimeOnPaste = FALSE;
-
             CProcessPaste paste;
+            paste.m_updateClipOrderOnPaste = false;
             paste.GetClipIDs().Add(q.getIntField(_T("lID")));
             paste.m_bActivateTarget = false;
             paste.DoPaste();
             theApp.OnPasteCompleted();
-
-            CGetSetOptions::m_bUpdateTimeOnPaste = bItWas;
         }
     }
     CATCH_SQLITE_EXCEPTION

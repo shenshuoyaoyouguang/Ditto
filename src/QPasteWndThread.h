@@ -7,10 +7,19 @@ class CQPasteWndThread: public CEventThread
 public:
     CQPasteWndThread(void);
     ~CQPasteWndThread(void);
+	void StopAndWait();
+
+	enum ListUpdate
+	{
+		RowsLoaded = -1,
+		FirstPageLoaded = -2,
+		SelectionReady = -3,
+		ReloadAccelerators = -4,
+		ClearAccelerators = -5
+	};
 
     enum eCQPasteWndThreadEvents
     {
-		DO_SET_LIST_COUNT, 
 		LOAD_ACCELERATORS, 
 		UNLOAD_ACCELERATORS, 
 		LOAD_ITEMS, 
@@ -20,17 +29,12 @@ public:
 
     };
 
-    void FireSetListCount()
-    {
-        FireEvent(DO_SET_LIST_COUNT);
-    }
-    void FireLoadItems(bool firstLoad)
+    void FireLoadItems()
     {
         FireEvent(LOAD_ITEMS);
     }
-    void FireLoadExtraData(int rowHeight)
+    void FireLoadExtraData()
     {
-		m_rowHeight = rowHeight;
         FireEvent(LOAD_EXTRA_DATA);
     }
     void FireLoadAccelerators()
@@ -42,26 +46,15 @@ public:
         FireEvent(UNLOAD_ACCELERATORS);
     }
 
-    HANDLE m_SearchingEvent;
-
-	void SetRowHeight(int height) { m_rowHeight = height; }
-    void SetSearchSql(CString sql, CString countSql) { m_sql = sql; m_countSql = countSql; }
-
 protected:
     virtual void OnEvent(int eventId, void *param);
     virtual void OnTimeOut(void *param);
 
-    void OnSetListCount(void *param);
     void OnLoadItems(void *param);
     void OnLoadExtraData(void *param);
-	//void ReduceMapItems(CF_DibTypeMap mapItem, CCriticalSection &critSection, CString mapName);
     void OnLoadAccelerators(void *param);
     void OnUnloadAccelerators(void *param);
 
 	CString EnumName(eCQPasteWndThreadEvents e);
 
-	int m_rowHeight;
-
-    CString m_sql;
-    CString m_countSql;
 };

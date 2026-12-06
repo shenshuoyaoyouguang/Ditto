@@ -5,12 +5,30 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "DatabaseUtilities.h"
+#include "ClipOrder.h"
 #include "ProcessPaste.h"
 #include <io.h>
 #include "Path.h"
 #include "zlib.h"
 #include "..\Shared\TextConvert.h"
 using namespace nsPath;
+
+static void OptimizeDatabase(CppSQLite3DB& database)
+{
+	try
+	{
+		ClipOrder::Optimize(database.GetHandle());
+	}
+	catch (CppSQLite3Exception& error)
+	{
+		Log(StrF(_T("SQLite statistics maintenance failed: %s"), error.errorMessage()));
+	}
+	catch (const std::exception& error)
+	{
+		Log(StrF(_T("SQLite statistics maintenance failed: %s"),
+			CTextConvert::Utf8ToUnicode(CStringA(error.what()))));
+	}
+}
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -183,13 +201,6 @@ void ReOrderStickyClips(int parentID, CppSQLite3DB& db)
 	try
 	{
 		Log(StrF(_T("Start of ReOrderStickyClips, ParentId %d"), parentID));
-
-		//groups where created with 0 in these fields, fix them up if they are 0
-		if (parentID == -1)
-		{
-			db.execDMLEx(_T("Update Main Set stickyClipOrder = -(2147483647) where bIsGroup = 1 AND stickyClipOrder = 0"));
-			db.execDMLEx(_T("Update Main Set stickyClipGroupOrder = -(2147483647) where bIsGroup = 1 AND stickyClipGroupOrder = 0"));
-		}
 
 		CppSQLite3Query qGroup = db.execQueryEx(_T("SELECT lID, mText FROM Main WHERE bIsGroup = 1 AND lParentID = %d"), parentID);
 
@@ -387,33 +398,6 @@ BOOL ValidDB(CString csPath, BOOL bUpgrade)
 
 		try
 		{
-			CppSQLite3Query q = db.execQuery(_T("PRAGMA index_info(Main_NoGroup);"));
-			int count = 0;
-			while (q.eof() == false)
-			{
-				count++;
-				q.nextRow();
-			}
-
-			if (count == 0)
-			{
-				db.execDML(_T("Update Main set stickyClipOrder = -(2147483647) where stickyClipOrder IS NULL;"));
-				db.execDML(_T("Update Main set stickyClipGroupOrder = -(2147483647) where stickyClipGroupOrder IS NULL;"));
-				db.execDML(_T("Update Main set stickyClipOrder = -(2147483647) where stickyClipOrder = 0;"));
-				db.execDML(_T("Update Main set stickyClipGroupOrder = -(2147483647) where stickyClipGroupOrder = 0;"));
-
-				db.execDML(_T("CREATE INDEX Main_NoGroup ON Main(bIsGroup ASC, stickyClipOrder DESC, clipOrder DESC);"));
-				db.execDML(_T("CREATE INDEX Main_InGroup ON Main(lParentId ASC, bIsGroup ASC, stickyClipGroupOrder DESC, clipGroupOrder DESC);"));
-				db.execDML(_T("CREATE INDEX Data_ParentId_Format ON Data(lParentID COLLATE BINARY ASC, strClipBoardFormat COLLATE NOCASE ASC);"));
-			}
-		}
-		catch (CppSQLite3Exception& e)
-		{
-			e.errorCode();
-		}
-
-		try
-		{
 			db.execQuery(_T("SELECT MoveToGroupShortCut FROM Main"));
 			db.execQuery(_T("SELECT GlobalMoveToGroupShortCut FROM Main"));
 		}
@@ -425,19 +409,21 @@ BOOL ValidDB(CString csPath, BOOL bUpgrade)
 			e.errorCode();
 		}
 
-		db.execDML(_T("DROP INDEX IF EXISTS Main_NoGroup"));
-		db.execDML(_T("DROP INDEX IF EXISTS Main_InGroup"));
+		ClipOrder::UpgradeSortSchema(db.GetHandle());
 		db.execDML(_T("DROP INDEX IF EXISTS Main_ShortCut"));
-
-		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_TopLevelParentID ON Main(lParentId ASC, stickyClipOrder DESC, bIsGroup ASC, clipOrder DESC);"));
-		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_TopLevel ON Main(stickyClipOrder DESC, bIsGroup ASC, clipOrder DESC);"));
-		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_InGroup2 ON Main(lParentId ASC, stickyClipGroupOrder DESC, bIsGroup ASC, clipGroupOrder DESC);"));
 
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_ShortCut2 on Main(lShortCut DESC, globalShortCut DESC)"));
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_MoveToGroup on Main(MoveToGroupShortCut DESC, GlobalMoveToGroupShortCut DESC)"));
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_CRC on Main(CRC ASC)"));
+		OptimizeDatabase(db);
 	}
 	CATCH_SQLITE_EXCEPTION_AND_RETURN(FALSE)
+	catch (const std::exception& error)
+	{
+		Log(StrF(_T("Database sort migration failed: %s"),
+			CTextConvert::Utf8ToUnicode(CStringA(error.what()))));
+		return FALSE;
+	}
 
 		return TRUE;
 }
@@ -723,6 +709,7 @@ BOOL CreateDB(CString csFile)
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_MoveToGroup on Main(MoveToGroupShortCut DESC, GlobalMoveToGroupShortCut DESC)"));
 		db.execDML(_T("CREATE INDEX IF NOT EXISTS Main_CRC on Main(CRC ASC)"));
 
+		OptimizeDatabase(db);
 		db.close();
 	}
 	CATCH_SQLITE_EXCEPTION_AND_RETURN(FALSE)

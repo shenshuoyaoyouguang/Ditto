@@ -1,10 +1,6 @@
 // Unit tests for src/ListQueryBuilder.h -- FillList SQL/filter assembly, no MFC.
 //
-// Expected strings are copied character-identical from the shipped code
-// (src/QPasteWnd.cpp:1516-1759, src/FormatSQL.h:20 for the CFormatSQL paren
-// wrap) and independently hand-reviewed against those lines -- never taken
-// from the header under test. Any mismatch means the extraction drifted
-// from the shipped query shapes and must be fixed in the header, not here.
+// Expected strings pin the visible query contract, including its unique ID key.
 //
 // Build & run (local, no MFC needed):
 //   g++ -std=c++17 -Wall -Wextra -I src tests/test_list_query_builder.cpp -o test_list_query_builder.exe
@@ -62,7 +58,7 @@ static void test_default_main_filter()
 	CHECK_WSTR_EQ(v.filter,
 		L"((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))");
 	CHECK_WSTR_EQ(v.sort,
-		L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC");
+		L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC, Main.lID ASC");
 	CHECK_TRUE(v.parentFilter.empty());
 }
 
@@ -97,7 +93,7 @@ static void test_group_view()
 	CHECK_WSTR_EQ(v.filter, L"Main.lParentID = 7");
 	CHECK_WSTR_EQ(v.parentFilter, L"Main.lParentID = 7");
 	CHECK_WSTR_EQ(v.sort,
-		L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC");
+		L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC, Main.lID ASC");
 }
 
 static void test_empty_search_stored_filter()
@@ -398,7 +394,7 @@ static void test_count_vs_page_default_view()
 		L"Main.lShortCut, Main.bIsGroup, Main.QuickPasteText, Main.clipOrder, Main.clipGroupOrder, "
 		L"Main.stickyClipOrder, Main.stickyClipGroupOrder, Main.lDate, Main.lastPasteDate FROM Main  "
 		L"where ((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1)) "
-		L"order by Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC");
+		L"order by Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC, Main.lID ASC");
 }
 
 static void test_count_vs_page_full_text_view()
@@ -445,23 +441,24 @@ static void test_send_to_friend_batch_sql()
 
 static void test_goto_rank_sql()
 {
-	// Hand-derived: RANK over the main-list sort (MainSortSql) on the
-	// same top-level filter the COUNT shape used, minus 1 for the 0-based
-	// list position; target addressed by lID so no float key formatting.
-	// RANK (not ROW_NUMBER) so tied sort keys share one index, matching
-	// the old COUNT(*)-of-strictly-before fallback for every row.
+	// Positions are unique even when all persisted ordering values tie.
 	const std::wstring filter =
 		L"((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))";
-	CHECK_WSTR_EQ(BuildGoToRankSql(filter, 1),
-		L"SELECT rank FROM (SELECT Main.lID, RANK() OVER (ORDER BY "
-		L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC) - 1 AS rank "
+	CHECK_WSTR_EQ(BuildGoToRankSql(filter, MainSortSql(), 1),
+		L"SELECT rank FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY "
+		L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC, Main.lID ASC) - 1 AS rank "
 		L"FROM Main where ((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))) "
 		L"WHERE lID = 1");
-	// Window key is exactly the list sort: rebuilding the expectation from
-	// MainSortSql() must equal the pinned literal above.
-	CHECK_WSTR_EQ(BuildGoToRankSql(L"(Main.bIsGroup = 0)", 5),
-		L"SELECT rank FROM (SELECT Main.lID, RANK() OVER (ORDER BY " +
-		MainSortSql() + L") - 1 AS rank FROM Main where (Main.bIsGroup = 0)) WHERE lID = 5");
+	// A group lookup uses the caller's group sort.
+	CHECK_WSTR_EQ(BuildGoToRankSql(L"Main.lParentID = 7", GroupSortSql(), 5),
+		L"SELECT rank FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY "
+		L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC, Main.lID ASC"
+		L") - 1 AS rank FROM Main where Main.lParentID = 7) WHERE lID = 5");
+	CHECK_WSTR_EQ(BuildIdPositionsSql(L"Main.lParentID = 7", GroupSortSql(), { 9, 5 }),
+		L"SELECT lID, position FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY "
+		L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC, Main.lID ASC"
+		L") - 1 AS position FROM Main where Main.lParentID = 7) WHERE lID IN (9,5) ORDER BY position");
+	CHECK_WSTR_EQ(BuildIdPositionsSql(filter, MainSortSql(), {}), L"");
 }
 
 int main()

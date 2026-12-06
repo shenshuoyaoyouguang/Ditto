@@ -13,6 +13,7 @@
 #include "Clip.h"
 #include "ClipIds.h"
 #include "OleClipSource.h"
+#include "PasteUpdateDecision.h"
 #include "SpecialPasteOptions.h"
 
 /*------------------------------------------------------------------*\
@@ -26,13 +27,13 @@ public:
 	bool m_bActivateTarget;
 	CSpecialPasteOptions m_pasteOptions;
 	bool m_pastedFromGroup;
+	bool m_updateClipOrderOnPaste;
 	CString m_lastErrorMessage;
 
 	struct MarkAsPastedData 
 	{
 		CClipIDs ids;
-		bool pastedFromGroup;
-		bool updateClipOrder;
+		PasteUpdateDecision decision;
 	};
 	
 	CProcessPaste();

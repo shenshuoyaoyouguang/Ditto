@@ -324,15 +324,18 @@ bool CQListCtrl::PutSelectedItemOnDittoCopyBuffer(long lBuffer)
 
 void CQListCtrl::GetSelectionItemData(ARRAY& arr)
 {
-	DWORD dwData;
-	int i;
 	arr.RemoveAll();
 	POSITION pos = GetFirstSelectedItemPosition();
 	while (pos)
 	{
-		i = GetNextSelectedItem(pos);
-		dwData = GetItemData(i);
-		arr.Add(dwData);
+		const int row = GetNextSelectedItem(pos);
+		const int id = static_cast<int>(GetItemData(row));
+		if (id <= 0)
+		{
+			arr.RemoveAll();
+			return;
+		}
+		arr.Add(id);
 	}
 }
 

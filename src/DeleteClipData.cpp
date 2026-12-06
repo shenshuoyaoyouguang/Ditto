@@ -765,9 +765,14 @@ static bool SortByTitleAsc(const CDeleteData& a1, const CDeleteData& a2)
 }
 
 
-static bool SortByQuickPaste(const CDeleteData& a1, const CDeleteData& a2)
+static bool SortByQuickPasteDesc(const CDeleteData& a1, const CDeleteData& a2)
 {
 	return a1.m_quickPasteText > a2.m_quickPasteText;
+}
+
+static bool SortByQuickPasteAsc(const CDeleteData& a1, const CDeleteData& a2)
+{
+	return a1.m_quickPasteText < a2.m_quickPasteText;
 }
 
 static bool SortByCreatedDateDesc(const CDeleteData& a1, const CDeleteData& a2)
@@ -832,7 +837,10 @@ void CDeleteClipData::OnLvnColumnclickList2(NMHDR *pNMHDR, LRESULT *pResult)
 			std::sort(m_data.begin(), m_data.end(), SortByTitleAsc);
 		break;
 	case 2:
-		std::sort(m_data.begin(), m_data.end(), SortByQuickPaste);
+		if (desc)
+			std::sort(m_data.begin(), m_data.end(), SortByQuickPasteDesc);
+		else
+			std::sort(m_data.begin(), m_data.end(), SortByQuickPasteAsc);
 		break;
 	case 3:
 		if(desc)

@@ -67,6 +67,27 @@ jobs:
       - name: Run list query builder tests
         run: .\test_list_query_builder.exe
 
+      - name: Build bundled SQLite for sort regression tests
+        run: cl /nologo /O2 /TC /c src\sqlite\sqlite3mc_amalgamation.c /Fo:sort_sqlite.obj
+
+      - name: Build clip order regression tests
+        run: cl /nologo /std:c++17 /W4 /EHsc /I src tests\test_clip_order.cpp sort_sqlite.obj /Fe:test_clip_order.exe /link advapi32.lib
+
+      - name: Run clip order regression tests
+        run: .\test_clip_order.exe
+
+      - name: Build list request state tests
+        run: cl /nologo /std:c++17 /W4 /EHsc /I src tests\test_list_request_state.cpp /Fe:test_list_request_state.exe
+
+      - name: Run list request state tests
+        run: .\test_list_request_state.exe
+
+      - name: Build paste update decision tests
+        run: cl /nologo /std:c++17 /W4 /EHsc /I src tests\test_paste_update_decision.cpp /Fe:test_paste_update_decision.exe
+
+      - name: Run paste update decision tests
+        run: .\test_paste_update_decision.exe
+
       - name: Build clip row flag tests
         run: cl /nologo /std:c++17 /W4 /EHsc /I src tests\test_clip_row_flags.cpp /Fe:test_clip_row_flags.exe
 
