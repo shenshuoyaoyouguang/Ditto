@@ -577,6 +577,9 @@
     <ClInclude Include="src\ClipRowFlags.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="src\ClipOrder.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="src\ConvertRTFToText.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -743,6 +746,9 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\ListQueryBuilder.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ListRequestState.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\MagneticWnd.h">
@@ -932,6 +938,9 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\ThemeColorMath.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\PasteUpdateDecision.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\ThemeTokens.h">

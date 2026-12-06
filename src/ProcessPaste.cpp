@@ -2,6 +2,7 @@
 #include "CP_Main.h"
 #include "ProcessPaste.h"
 #include "ClipIds.h"
+#include <memory>
 
 #ifdef _DEBUG
 #undef THIS_FILE
@@ -15,6 +16,7 @@ CProcessPaste::CProcessPaste()
 	m_bSendPaste = true;
 	m_bActivateTarget = true;
 	m_pastedFromGroup = false;
+	m_updateClipOrderOnPaste = CGetSetOptions::m_bUpdateTimeOnPaste != FALSE;
 }
 
 CProcessPaste::~CProcessPaste()
@@ -154,22 +156,31 @@ void CProcessPaste::MarkAsPasted(bool updateClipOrder)
 	CGetSetOptions::SetTripPasteCount(-1);
 	CGetSetOptions::SetTotalPasteCount(-1);
 
-	MarkAsPastedData* pData = new MarkAsPastedData();
+	std::unique_ptr<MarkAsPastedData> pData(new MarkAsPastedData());
 	for (int i = 0; i < clips.GetCount(); i++)
 	{
 		pData->ids.Add(clips.ElementAt(i));
 	}
-	pData->pastedFromGroup = m_pastedFromGroup;
-	pData->updateClipOrder = updateClipOrder;
+	pData->decision = SnapshotPasteUpdateDecision(m_updateClipOrderOnPaste,
+		updateClipOrder, CGetSetOptions::m_refreshViewAfterPasting != FALSE,
+		m_pastedFromGroup);
 
 	//Moved to a thread because when running from from U3 devices the write is time consuming
-	AfxBeginThread(CProcessPaste::MarkAsPastedThread, (LPVOID)pData, THREAD_PRIORITY_LOWEST);
+	if (AfxBeginThread(CProcessPaste::MarkAsPastedThread, pData.get(), THREAD_PRIORITY_LOWEST) != NULL)
+	{
+		pData.release();
+	}
+	else
+	{
+		Log(_T("Unable to start MarkAsPastedThread"));
+	}
 
 	Log(_T("End of MarkAsPasted"));
 }
 
 UINT CProcessPaste::MarkAsPastedThread(LPVOID pParam)
 {
+	std::unique_ptr<MarkAsPastedData> pData(static_cast<MarkAsPastedData*>(pParam));
 	DWORD startTick = GetTickCount();
 
 	static CEvent UpdateTimeEvent(TRUE, TRUE, _T("Ditto_Update_Clip_Time"), NULL);
@@ -184,25 +195,23 @@ UINT CProcessPaste::MarkAsPastedThread(LPVOID pParam)
 	{
 		int refreshFlags = 0;
 
-		MarkAsPastedData* pData = (MarkAsPastedData*)pParam;
 		if(pData)
 		{
 			int clipCount = (int)pData->ids.GetCount();
 
-			if(CGetSetOptions::m_bUpdateTimeOnPaste && 
-				pData->updateClipOrder)
+			if (pData->decision.updateClipOrder)
 			{
-				if (CGetSetOptions::m_refreshViewAfterPasting)
+				if (pData->decision.refreshViewAfterPasting)
 				{
 					refreshFlags |= UPDATE_AFTER_PASTE_SELECT_CLIP;
 				}
 
-				for (int i = 0; i < clipCount; i++)
+				for (int i = clipCount - 1; i >= 0; i--)
 				{
 					int id = pData->ids.ElementAt(i);
 					try
 					{
-						if (pData->pastedFromGroup)
+						if (pData->decision.pastedFromGroup)
 						{
 							CppSQLite3Query q = theApp.m_db.execQuery(_T("SELECT clipGroupOrder FROM Main ORDER BY clipGroupOrder DESC LIMIT 1"));
 
@@ -213,7 +222,10 @@ UINT CProcessPaste::MarkAsPastedThread(LPVOID pParam)
 
 								Log(StrF(_T("Setting clipId: %d, GroupOrder: %f"), id, latestDate));
 
-								theApp.m_db.execDMLEx(_T("UPDATE Main SET clipGroupOrder = %f where lID = %d;"), latestDate, id);
+								CppSQLite3Statement statement = theApp.m_db.compileStatement(_T("UPDATE Main SET clipGroupOrder = ? WHERE lID = ?;"));
+								statement.bind(1, latestDate);
+								statement.bind(2, id);
+								statement.execDML();
 							}
 						}
 						else
@@ -227,7 +239,10 @@ UINT CProcessPaste::MarkAsPastedThread(LPVOID pParam)
 
 								Log(StrF(_T("Setting clipId: %d, order: %f"), id, latestDate));
 
-								theApp.m_db.execDMLEx(_T("UPDATE Main SET clipOrder = %f where lID = %d;"), latestDate, id);
+								CppSQLite3Statement statement = theApp.m_db.compileStatement(_T("UPDATE Main SET clipOrder = ? WHERE lID = ?;"));
+								statement.bind(1, latestDate);
+								statement.bind(2, id);
+								statement.execDML();
 							}
 						}
 					}
@@ -251,7 +266,6 @@ UINT CProcessPaste::MarkAsPastedThread(LPVOID pParam)
 				theApp.RefreshClipInUI(id, refreshFlags);
 			}			
 
-			delete pData;
 			bRet = TRUE;
 		}
 	}

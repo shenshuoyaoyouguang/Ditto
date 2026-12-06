@@ -88,7 +88,7 @@ BOOL CGetSetOptions::m_allowBackToBackDuplicates = FALSE;
 BOOL CGetSetOptions::m_maintainSearchView = FALSE;
 CString CGetSetOptions::m_tempDragFileName = "";
 CTime CGetSetOptions::m_tempDragFileNameSetTime;
-BOOL CGetSetOptions::m_refreshViewAfterPasting = TRUE;
+BOOL CGetSetOptions::m_refreshViewAfterPasting = FALSE;
 BOOL CGetSetOptions::m_supportAllTypes = FALSE;
 int CGetSetOptions::m_clipEditSaveDelayAfterLoadSeconds = 3;
 int CGetSetOptions::m_clipEditSaveDelayAfterSaveSeconds = 3;
@@ -184,6 +184,7 @@ void CGetSetOptions::LoadSettings()
 	m_bUseCtrlNumAccel = GetUseCtrlNumForFirstTenHotKeys();
 	m_bAllowDuplicates = GetAllowDuplicates();
 	m_bUpdateTimeOnPaste = GetUpdateTimeOnPaste();
+	m_refreshViewAfterPasting = GetRefreshViewAfterPasting();
 	m_bSaveMultiPaste = GetSaveMultiPaste();
 	m_bShowPersistent = GetShowPersistent();
 	m_bHideDittoOnPaste = GetHideDittoOnPaste();
@@ -3028,7 +3029,6 @@ BOOL CGetSetOptions::GetSupportAllTypes()
 
 void CGetSetOptions::SetSupportAllTypes(BOOL val)
 {
-	m_refreshViewAfterPasting = val;
 	SetProfileLong("SupportAllTypes", val);
 }
 

@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "CP_Main.h"
 #include "Clip.h"
+#include "ClipOrder.h"
 #include "DatabaseUtilities.h"
 #include "Crc32Dynamic.h"
 #include "sqlite\CppSQLite3.h"
@@ -958,7 +959,7 @@ bool CClip::AddToMainTable()
 
 		CString cs;
 		cs.Format(_T("INSERT into Main (lDate, mText, lShortCut, lDontAutoDelete, CRC, bIsGroup, lParentID, QuickPasteText, clipOrder, clipGroupOrder, globalShortCut, lastPasteDate, stickyClipOrder, stickyClipGroupOrder, MoveToGroupShortCut, GlobalMoveToGroupShortCut) ")
-						_T("values(%lld, '%s', %d, %d, %d, %d, %d, '%s', %f, %f, %d, %lld, %f, %f, %d, %d);"),
+						_T("values(%lld, '%s', %d, %d, %d, %d, %d, '%s', ?, ?, %d, %lld, ?, ?, %d, %d);"),
 							m_Time.GetTime(),
 							m_Desc,
 							m_shortCut,
@@ -967,16 +968,17 @@ bool CClip::AddToMainTable()
 							m_bIsGroup,
 							m_parentId,
 							m_csQuickPaste,
-							m_clipOrder,
-							m_clipGroupOrder,
 							m_globalShortCut,
 							CTime::GetCurrentTime().GetTime(),
-							m_stickyClipOrder,
-							m_stickyClipGroupOrder,
 							m_moveToGroupShortCut,
 							m_globalMoveToGroupShortCut);
 
-		theApp.m_db.execDML(cs);
+		CppSQLite3Statement statement = theApp.m_db.compileStatement(cs);
+		statement.bind(1, m_clipOrder);
+		statement.bind(2, m_clipGroupOrder);
+		statement.bind(3, m_stickyClipOrder);
+		statement.bind(4, m_stickyClipGroupOrder);
+		statement.execDML();
 
 		m_id = (long)theApp.m_db.lastRowId();
 
@@ -998,16 +1000,17 @@ bool CClip::ModifyMainTable()
 		m_Desc.Replace(_T("'"), _T("''"));
 		m_csQuickPaste.Replace(_T("'"), _T("''"));
 
-		theApp.m_db.execDMLEx(_T("UPDATE Main SET lShortCut = %d, ")
+		CString sql;
+		sql.Format(_T("UPDATE Main SET lShortCut = %d, ")
 			_T("mText = '%s', ")
 			_T("lParentID = %d, ")
 			_T("lDontAutoDelete = %d, ")
 			_T("QuickPasteText = '%s', ")
-			_T("clipOrder = %f, ")
-			_T("clipGroupOrder = %f, ")
+			_T("clipOrder = ?, ")
+			_T("clipGroupOrder = ?, ")
 			_T("globalShortCut = %d, ")
-			_T("stickyClipOrder = %f, ")
-			_T("stickyClipGroupOrder = %f, ")
+			_T("stickyClipOrder = ?, ")
+			_T("stickyClipGroupOrder = ?, ")
 			_T("MoveToGroupShortCut = %d, ")
 			_T("GlobalMoveToGroupShortCut = %d ")
 			_T("WHERE lID = %d;"), 
@@ -1016,14 +1019,17 @@ bool CClip::ModifyMainTable()
 			m_parentId, 
 			m_dontAutoDelete, 
 			m_csQuickPaste,
-			m_clipOrder,
-			m_clipGroupOrder,
 			m_globalShortCut,
-			m_stickyClipOrder,
-			m_stickyClipGroupOrder,
 			m_moveToGroupShortCut,
 			m_globalMoveToGroupShortCut,
 			m_id);
+
+		CppSQLite3Statement statement = theApp.m_db.compileStatement(sql);
+		statement.bind(1, m_clipOrder);
+		statement.bind(2, m_clipGroupOrder);
+		statement.bind(3, m_stickyClipOrder);
+		statement.bind(4, m_stickyClipGroupOrder);
+		statement.execDML();
 
 		bRet = true;
 	}
@@ -1091,204 +1097,24 @@ bool CClip::AddToDataTable()
 	return true;
 }
 
-void CClip::MoveUp(int parentId)
+bool CClip::MoveSelection(const ARRAY& ids, int parentId, const CString& visibleFilter, bool moveUp)
 {
 	try
 	{
-		//In a group, not a sticky
-		if(parentId > -1 && m_stickyClipGroupOrder == INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, clipGroupOrder FROM Main Where lParentID = %d AND stickyClipGroupOrder == -(2147483647) AND clipGroupOrder > %f ORDER BY clipGroupOrder ASC LIMIT 1"), parentId, m_clipGroupOrder);
-			if (q.eof() == false)
-			{
-				int idAbove = q.getIntField(_T("lID"));
-				double orderAbove = q.getFloatField(_T("clipGroupOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, clipGroupOrder FROM Main Where lParentID = %d AND clipGroupOrder > %f AND stickyClipGroupOrder == -(2147483647) ORDER BY clipGroupOrder ASC LIMIT 1"), parentId, orderAbove);
-				if (q2.eof() == false)
-				{ 
-					int idTwoAbove = q2.getIntField(_T("lID"));
-					double orderTwoAbove = q2.getFloatField(_T("clipGroupOrder"));
-
-					m_clipGroupOrder = orderAbove + (orderTwoAbove - orderAbove) / 2.0;
-				}
-				else
-				{
-					m_clipGroupOrder = orderAbove + 1;
-				}
-			}
-		}
-		// main group, not a sticky
-		else if(parentId <= -1 && m_stickyClipOrder == INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, clipOrder FROM Main Where clipOrder > %f AND stickyClipOrder == -(2147483647) ORDER BY clipOrder ASC LIMIT 1"), m_clipOrder);
-			if (q.eof() == false)
-			{
-				int idAbove = q.getIntField(_T("lID"));
-				double orderAbove = q.getFloatField(_T("clipOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, clipOrder FROM Main Where clipOrder > %f AND stickyClipOrder == -(2147483647) ORDER BY clipOrder ASC LIMIT 1"), orderAbove);
-				if (q2.eof() == false)
-				{ 
-					int idTwoAbove = q2.getIntField(_T("lID"));
-					double orderTwoAbove = q2.getFloatField(_T("clipOrder"));
-
-					m_clipOrder = orderAbove + (orderTwoAbove - orderAbove) / 2.0;
-				}
-				else
-				{
-					m_clipOrder = orderAbove + 1;
-				}
-			}
-		}
-		//In a group, a sticky clip
-		else if(parentId > -1 && m_stickyClipGroupOrder != INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipGroupOrder FROM Main Where lParentID = %d AND stickyClipGroupOrder <> -(2147483647) AND stickyClipGroupOrder > %f ORDER BY stickyClipGroupOrder ASC LIMIT 1"), parentId, m_stickyClipGroupOrder);
-			if (q.eof() == false)
-			{
-				int idAbove = q.getIntField(_T("lID"));
-				double orderAbove = q.getFloatField(_T("stickyClipGroupOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipGroupOrder FROM Main Where lParentID = %d AND stickyClipGroupOrder <> -(2147483647) AND stickyClipGroupOrder > %f ORDER BY stickyClipGroupOrder ASC LIMIT 1"), parentId, orderAbove);
-				if (q2.eof() == false)
-				{
-					int idTwoAbove = q2.getIntField(_T("lID"));
-					double orderTwoAbove = q2.getFloatField(_T("stickyClipGroupOrder"));
-
-					m_stickyClipGroupOrder = orderAbove + (orderTwoAbove - orderAbove) / 2.0;
-				}
-				else
-				{
-					m_stickyClipGroupOrder = orderAbove + 1;
-				}
-			}
-		}
-		//not in a group, a sticky clip
-		else if(parentId <= -1 && m_stickyClipOrder != INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipOrder FROM Main Where stickyClipOrder <> -(2147483647) AND stickyClipOrder > %f ORDER BY stickyClipOrder ASC LIMIT 1"), m_stickyClipOrder);
-			if (q.eof() == false)
-			{
-				int idAbove = q.getIntField(_T("lID"));
-				double orderAbove = q.getFloatField(_T("stickyClipOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipOrder FROM Main Where stickyClipOrder <> -(2147483647) AND stickyClipOrder > %f ORDER BY stickyClipOrder ASC LIMIT 1"), orderAbove);
-				if (q2.eof() == false)
-				{
-					int idTwoAbove = q2.getIntField(_T("lID"));
-					double orderTwoAbove = q2.getFloatField(_T("stickyClipOrder"));
-
-					m_stickyClipOrder = orderAbove + (orderTwoAbove - orderAbove) / 2.0;
-				}
-				else
-				{
-					m_stickyClipOrder = orderAbove + 1;
-				}
-			}
-		}
+		std::vector<int> selectedIds;
+		for (int index = 0; index < ids.GetCount(); ++index)
+			selectedIds.push_back(ids[index]);
+		CStringA filter = CTextConvert::UnicodeToUTF8(visibleFilter);
+		return ClipOrder::MoveSelection(theApp.m_db.GetHandle(), selectedIds,
+			parentId, std::string(filter.GetString()), moveUp).moved;
 	}
-	CATCH_SQLITE_EXCEPTION
-}
-
-void CClip::MoveDown(int parentId)
-{
-	try
+	CATCH_SQLITE_EXCEPTION_AND_RETURN(false)
+	catch (const std::exception& error)
 	{
-		//In a group, not a sticky
-		if(parentId > -1 && m_stickyClipGroupOrder == INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, clipGroupOrder FROM Main Where lParentID = %d AND clipGroupOrder < %f AND stickyClipGroupOrder = -(2147483647) ORDER BY clipGroupOrder DESC LIMIT 1"), parentId, m_clipGroupOrder);
-			if (q.eof() == false)
-			{
-				int idBelow = q.getIntField(_T("lID"));
-				double orderBelow = q.getFloatField(_T("clipGroupOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, clipGroupOrder FROM Main Where lParentID = %d AND clipGroupOrder < %f AND stickyClipGroupOrder = -(2147483647) ORDER BY clipGroupOrder DESC LIMIT 1"), parentId, orderBelow);
-				if (q2.eof() == false)
-				{ 
-					int idTwoBelow = q2.getIntField(_T("lID"));
-					double orderTwoBelow = q2.getFloatField(_T("clipGroupOrder"));
-
-					m_clipGroupOrder = orderBelow + (orderTwoBelow - orderBelow) / 2.0;
-				}
-				else
-				{
-					m_clipGroupOrder = orderBelow - 1;
-				}
-			}
-		}
-		// main group, not a sticky
-		else if(parentId <= -1 && m_stickyClipOrder == INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, clipOrder FROM Main Where clipOrder < %f AND stickyClipOrder = -(2147483647) ORDER BY clipOrder DESC LIMIT 1"), m_clipOrder);
-			if (q.eof() == false)
-			{
-				int idBelow = q.getIntField(_T("lID"));
-				double orderBelow = q.getFloatField(_T("clipOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, clipOrder FROM Main Where clipOrder < %f AND stickyClipOrder = -(2147483647) ORDER BY clipOrder DESC LIMIT 1"), orderBelow);
-				if (q2.eof() == false)
-				{ 
-					int idTwoBelow = q2.getIntField(_T("lID"));
-					double orderTwoBelow = q2.getFloatField(_T("clipOrder"));
-
-					m_clipOrder = orderBelow + (orderTwoBelow - orderBelow) / 2.0;
-				}
-				else
-				{
-					m_clipOrder = orderBelow - 1;
-				}
-			}
-		}
-		//In a group, a sticky clip
-		else if(parentId > -1 && m_stickyClipGroupOrder != INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipGroupOrder FROM Main Where lParentID = %d AND stickyClipGroupOrder <> -(2147483647) AND stickyClipGroupOrder < %f ORDER BY stickyClipGroupOrder DESC LIMIT 1"), parentId, m_stickyClipGroupOrder);
-			if (q.eof() == false)
-			{
-				int idBelow = q.getIntField(_T("lID"));
-				double orderBelow = q.getFloatField(_T("stickyClipGroupOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipGroupOrder FROM Main Where lParentID = %d AND stickyClipGroupOrder <> -(2147483647) AND stickyClipGroupOrder < %f ORDER BY stickyClipGroupOrder DESC LIMIT 1"), parentId, orderBelow);
-				if (q2.eof() == false)
-				{
-					int idTwoBelow = q2.getIntField(_T("lID"));
-					double orderTwoBelow = q2.getFloatField(_T("stickyClipGroupOrder"));
-
-					m_stickyClipGroupOrder = orderBelow + (orderTwoBelow - orderBelow) / 2.0;
-				}
-				else
-				{
-					m_stickyClipGroupOrder = orderBelow - 1;
-				}
-			}
-		}
-		//not in a group, a sticky clip
-		else if(parentId <= -1 && m_stickyClipOrder != INVALID_STICKY)
-		{
-			CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipOrder FROM Main Where stickyClipOrder <> -(2147483647) AND stickyClipOrder < %f ORDER BY stickyClipOrder DESC LIMIT 1"), m_stickyClipOrder);
-			if (q.eof() == false)
-			{
-				int idBelow = q.getIntField(_T("lID"));
-				double orderBelow = q.getFloatField(_T("stickyClipOrder"));
-
-				CppSQLite3Query q2 = theApp.m_db.execQueryEx(_T("SELECT lID, stickyClipOrder FROM Main Where stickyClipOrder <> -(2147483647) AND stickyClipOrder < %f ORDER BY stickyClipOrder DESC LIMIT 1"), orderBelow);
-				if (q2.eof() == false)
-				{
-					int idTwoBelow = q2.getIntField(_T("lID"));
-					double orderTwoBelow = q2.getFloatField(_T("stickyClipOrder"));
-
-					m_stickyClipOrder = orderBelow + (orderTwoBelow - orderBelow) / 2.0;
-				}
-				else
-				{
-					m_stickyClipOrder = orderBelow - 1;
-				}
-			}
-		}
+		Log(StrF(_T("Clip selection move failed, ParentId: %d: %s"), parentId,
+			CTextConvert::Utf8ToUnicode(CStringA(error.what()))));
+		return false;
 	}
-	CATCH_SQLITE_EXCEPTION
 }
 
 void CClip::MakeStickyTop(int parentId)

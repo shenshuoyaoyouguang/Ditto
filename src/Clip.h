@@ -183,8 +183,7 @@ public:
 	bool RemoveStickySetting(int parentId);
 	BOOL LoadMainTable(int id);
 	DWORD GenerateCRC();
-	void MoveUp(int parentId);
-	void MoveDown(int parentId);
+	static bool MoveSelection(const ARRAY& ids, int parentId, const CString& visibleFilter, bool moveUp);
 	bool SaveFromEditWnd(BOOL bUpdateDesc);
 
 	CStringW GetUnicodeTextFormat();

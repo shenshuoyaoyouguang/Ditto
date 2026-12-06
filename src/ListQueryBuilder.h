@@ -6,14 +6,7 @@
 // test_list_query_builder.cpp can compile this header outside the main
 // project -- the same seam pattern as src/ThemeColorMath.h.
 //
-// EXTRACTION ONLY. Every string literal below is copied character-identical
-// from the shipped code (including lowercase "where"/"order by" and the
-// double spaces the CString::Format "%s" substitutions leave when
-// IsDistinct/dataJoin are empty). Later tasks will rewrite FillList to call
-// these helpers; until then the call sites are untouched and these
-// functions must NOT change any query shape (the T1 baseline proves the
-// main COUNT/page are index SEEKs while LIKE '%x%' is a SCAN, so even a
-// whitespace change would invalidate the pinned plans).
+// List pages and position lookups share the same filter and unique sort key.
 
 #include <string>
 #include <vector>
@@ -65,11 +58,11 @@ inline std::wstring StarredFilterSql()
 
 // QPasteWnd.cpp:1560-1563 (starred + top-level sort). WHY this exact key
 // order: it matches the Main_TopLevel covering index
-// (stickyClipOrder DESC, bIsGroup ASC, clipOrder DESC) so the paged SELECT
-// seeks instead of sorting.
+// (stickyClipOrder DESC, bIsGroup ASC, clipOrder DESC). Its implicit rowid
+// suffix supplies lID ASC because lID is an INTEGER PRIMARY KEY.
 inline std::wstring MainSortSql()
 {
-	return L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC";
+	return L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC, Main.lID ASC";
 }
 
 // QPasteWnd.cpp:1595-1597 (group-view sort). WHY the group key order: it
@@ -77,7 +70,7 @@ inline std::wstring MainSortSql()
 // clipGroupOrder DESC).
 inline std::wstring GroupSortSql()
 {
-	return L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC";
+	return L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC, Main.lID ASC";
 }
 
 // QPasteWnd.cpp:1574-1589. Top-level (m_GroupID < 0) filter. WHY three
@@ -477,23 +470,24 @@ inline std::wstring BuildDataBatchSql(const std::vector<int>& ids)
 		JoinIdList(ids) + L") ORDER BY lParentID, Data.lID desc";
 }
 
-// GoToEntry rank (CQPasteWnd::OnMenuGoToEntry, src/QPasteWnd.cpp:7160).
-// RANK() (not ROW_NUMBER()) so tied sort keys share one index, exactly
-// like the old COUNT(*)-of-strictly-before fallback query: RANK - 1 equals
-// that COUNT for every row, ties included. Ties are real -- the sort key
-// (stickyClipOrder, bIsGroup, clipOrder) can repeat (e.g. migrated clips
-// sharing clipOrder) -- so ROW_NUMBER()'s distinct positions would scroll
-// to the wrong row after a tie. Verified by a full old-vs-new sweep on
-// the baseline DB copy, including a synthetic full-key tie pair.
-// The ORDER BY reuses MainSortSql() so the window key can never drift from
-// the list sort. Returns no row when the target is excluded by the filter;
-// the caller then falls back to the COUNT shape, preserving the old scroll
-// position in that case too.
-inline std::wstring BuildGoToRankSql(const std::wstring& filter, int targetId)
+// Positions belong to the final visible query, including its main/group sort.
+// An excluded target has no position; callers must not fall back to another view.
+inline std::wstring BuildGoToRankSql(const std::wstring& filter,
+	const std::wstring& sort, int targetId)
 {
-	return L"SELECT rank FROM (SELECT Main.lID, RANK() OVER (ORDER BY " +
-		MainSortSql() + L") - 1 AS rank FROM Main where " + filter +
+	return L"SELECT rank FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY " +
+		sort + L") - 1 AS rank FROM Main where " + filter +
 		L") WHERE lID = " + std::to_wstring(targetId);
+}
+
+inline std::wstring BuildIdPositionsSql(const std::wstring& filter,
+	const std::wstring& sort, const std::vector<int>& ids)
+{
+	if (ids.empty())
+		return L"";
+	return L"SELECT lID, position FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY " +
+		sort + L") - 1 AS position FROM Main where " + filter +
+		L") WHERE lID IN (" + JoinIdList(ids) + L") ORDER BY position";
 }
 
 } // namespace ListQuery

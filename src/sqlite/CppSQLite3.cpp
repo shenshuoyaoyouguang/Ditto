@@ -866,6 +866,12 @@ CppSQLite3Statement CppSQLite3DB::compileStatement(const TCHAR* szSQL)
 	return CppSQLite3Statement(mpDB, pVM);
 }
 
+sqlite3* CppSQLite3DB::GetHandle()
+{
+	checkDB();
+	return mpDB;
+}
+
 
 bool CppSQLite3DB::tableExists(const TCHAR* szTable)
 {

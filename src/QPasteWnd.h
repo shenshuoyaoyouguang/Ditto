@@ -23,6 +23,7 @@
 #include "ModernScrollBar.h"
 #include "ChipBar.h"
 #include "Sidebar.h"
+#include "ListRequestState.h"
 
 class CMainTable
 {
@@ -33,6 +34,10 @@ public:
 		m_bIsGroup(false), 
 		m_bHasShortCut(false), 
 		m_bHasParent(false),
+		m_clipOrder(0),
+		m_clipGroupOrder(0),
+		m_stickyClipOrder(INVALID_STICKY),
+		m_stickyClipGroupOrder(INVALID_STICKY),
 		m_dateCopied(0),
 		m_datePasted(0)
 	{
@@ -58,36 +63,26 @@ public:
 	__int64 m_dateCopied;
 	__int64 m_datePasted;
 
-	static bool SortDesc(const CMainTable& d1, const CMainTable& d2)
-	{
-		double d1StickyOrder = d1.m_stickyClipOrder;
-		double d2StickyOrder = d2.m_stickyClipOrder;		
-
-		if (d1StickyOrder != d2StickyOrder)
-			return d1StickyOrder > d2StickyOrder;
-
-		if (d1.m_bIsGroup != d2.m_bIsGroup)
-			return d1.m_bIsGroup < d2.m_bIsGroup;
-
-		return d1.m_clipOrder > d2.m_clipOrder;
-	}
-
-	static bool GroupSortDesc(const CMainTable& d1, const CMainTable& d2)
-	{
-		double d1StickyOrder = d1.m_stickyClipGroupOrder;
-
-		double d2StickyOrder = d2.m_stickyClipGroupOrder;
-
-		if (d1StickyOrder != d2StickyOrder)
-			return d1StickyOrder > d2StickyOrder;
-
-		if (d1.m_bIsGroup != d2.m_bIsGroup)
-			return d1.m_bIsGroup < d2.m_bIsGroup;
-
-		return d1.m_clipGroupOrder > d2.m_clipGroupOrder;
-	}
 };
 
+struct CListQueryContext
+{
+	CString sql;
+	CString countSql;
+	CString filter;
+	CString sort;
+	int parentId = -1;
+	bool active = false;
+	bool countReady = false;
+	int firstPageCount = 0;
+};
+
+struct CListExtraDataRequest
+{
+	CClipFormatQListCtrl format;
+	ListRequest::Generation generation = 0;
+	int rowHeight = 0;
+};
 
 typedef std::map < int, CMainTable > MainTypeMap;
 typedef std::map < int, CClipFormatQListCtrl > CF_DibTypeMap;
@@ -135,8 +130,7 @@ public:
     // QuickPaste.cpp needs scaled sizes but must not reach into
     // m_DittoWindow.m_dpi directly (T11 owns DittoWindow/DPI files).
     int DpiScale(int x);
-    // QPasteWndThread loader events need accelerator refresh without
-    // touching m_lstHeader (a UI CWnd) or theApp.m_db directly.
+    // Accelerator notifications are applied on the UI thread.
     void RefreshListAccelerators(BOOL bCreate);
     // Same-class PreTranslateMessage type-to-search path (QPasteWnd.cpp:3191).
     bool IsSearchFocused();
@@ -171,11 +165,7 @@ private:
 	bool m_showSidebar;
 
 public:
-    // Thread-protocol state below stays public: CQPasteWndThread touches it
-    // under m_CritSection. Privatizing needs a lock-protocol redesign,
-    // so it is deferred, not done here.
-    long m_lRecordCount;
-    bool m_bStopQuery;
+    // The worker shares query, request and cache state under m_CritSection.
     bool m_bHandleSearchTextChange;
     bool m_bModifersMoveActive;
 
@@ -183,8 +173,9 @@ public:
 	CQPasteWndThread m_extraDataThread;
 	std::vector<CMainTable> m_listItems;
 
-	std::list<CPoint> m_loadItems;
-    std::list<CClipFormatQListCtrl> m_ExtraDataLoadItems;
+	ListRequest::State m_requests;
+	CListQueryContext m_query;
+	std::list<CListExtraDataRequest> m_ExtraDataLoadItems;
     CF_DibTypeMap m_cf_dibCache;
 	CF_NoDibTypeMap m_cf_NO_dibCache;
     CF_DibTypeMap m_cf_rtfCache;
@@ -209,7 +200,11 @@ public:
 
     void RefreshNc();
     void UpdateStatus(bool bRepaintImmediately = false); // regenerates the status (caption) text
-    BOOL FillList(CString csSQLSearch = "");
+    BOOL FillList(CString csSQLSearch = "", const ARRAY* restoreIds = nullptr,
+		int focusId = -1, bool focusList = false);
+	void InvalidateListQuery(bool preservePendingRestore = false);
+	void RestoreSelection(ListRequest::Generation generation);
+	void LeaveGroupForGlobalView();
     BOOL HideQPasteWindow(bool releaseFocus, BOOL clearSearchData = -1);
     BOOL ShowQPasteWindow(BOOL bFillList = TRUE);
     void MoveControls();
@@ -236,19 +231,16 @@ public:
 
     BOOL SendToFriendbyPos(int nPos, CString override_IP_Host);
 
-    bool InsertNextNRecords(int nEnd);
-
     CString GetDisplayText(int lDontAutoDelete, int lShortCut, bool bIsGroup, int lParentID, CString csText);
 
     static void FillMainTable(CMainTable &table, CppSQLite3Query &q);
-    void RunThread();
     void MoveSelection(bool down, bool requireModifersActive);
     void OnKeyStateUp();
     void SetKeyModiferState(bool bActive);
 	void SaveWindowSize();
 	void SelectFocusID();
 
-	void RemoveStickyInternal(int id, bool &sort);
+	void RemoveStickyInternal(int id, bool &changed);
 
 	DROPEFFECT OnDragOver(COleDataObject* pDataObject, DWORD dwKeyState, CPoint point);
 	DROPEFFECT OnDragEnter(COleDataObject* pDataObject, DWORD dwKeyState, CPoint point);
@@ -363,11 +355,9 @@ public:
 	
 	void UpdateMenuShortCut(CCmdUI *pCmdUI, DWORD action);
 
-	bool ShowProperties(int id, int row);
+	bool ShowProperties(int id);
 	bool DeleteClips(CClipIDs &IDs, ARRAY &Indexs);
 	void RemoveFromImageRtfCache(int row, int id = -1);
-	bool SyncClipDataToArrayData(CClip &clip);
-	bool SelectIds(ARRAY &ids);
 
 	void LoadShortcuts();
 
@@ -476,7 +466,6 @@ protected:
 	afx_msg LRESULT OnSidebarViewClicked(WPARAM wParam, LPARAM lParam);
 	void ApplyTypeFilter();
 	void UpdateSidebarTreeDock();
-    afx_msg LRESULT OnFillRestOfList(WPARAM wParam, LPARAM lParam);
     afx_msg LRESULT OnRefeshRow(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnSetListCount(WPARAM wParam, LPARAM lParam);
     afx_msg HBRUSH CtlColor(CDC *pDC, UINT nCtlColor);
