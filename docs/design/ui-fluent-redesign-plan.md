@@ -332,7 +332,7 @@ class CFluentButton : public CButton {   // BS_OWNERDRAW
 ### 4.5 列表双缓冲与绘制管线
 
 - `CQListCtrl::OnEraseBkgnd` 改 `CMemDCEx` 缓存整幅背景；NM_CUSTOMDRAW 的行绘制不变（item 级裁剪继续生效）；
-- 缩略图缓存：`CBitmapHelper::DrawDIB` 结果按 clip id + 尺寸缓存到 `CImageList` 风格的 CDC 池（上限 ~200 条 LRU），当前每次 paint 重采样 DIB 是滚动卡顿源；
+- 缩略图缓存：沿用当前实现，由后台线程按目标尺寸预缩放缩略图并缓存；paint 路径只消费已准备好的缩放结果，不在每次绘制时重采样，也不再规划额外的 LRU/CDC 缓存层；
 - 搜索命中高亮继续走 `DrawHTML`（`QListCtrl.cpp:596-604` 现链路），高亮色改取 `Accent.Text` token。
 
 ---
@@ -369,7 +369,7 @@ class CFluentButton : public CButton {   // BS_OWNERDRAW
 | hover | `TrackMouseEvent` + 自维护 hoverIndex；底色 `State.Hover`；hover 且选中时仍显选中色。鼠标移出/列表重排/滚动即清除（防残影） |
 | 选中 | 圆角胶囊：左右 inset 4px、上下 inset 1px、radius 4px；底 Accent.Subtle；文字 Text.Primary；无焦点降饱和 50%。废弃整行纯色矩形（M4） |
 | 已粘贴标记 | 左缘 3px Accent.Default 竖条，位于胶囊外（inset 后仍贴行左缘 1px） |
-| 缩略图 | Comfortable 档：32×32 图标区 + 4px 圆角裁剪 + 1px Stroke.Card；走 4.5 缓存 |
+| 缩略图 | Comfortable 档：32×32 图标区 + 4px 圆角裁剪 + 1px Stroke.Card；走 §4.5 现有后台预缩放缓存 |
 | 符号图标 | `<group>/<sticky>/<shortcut>/…` 现有 PNG 保留，绘制前按 `Text.Primary` tint（单色化）；文件夹等彩色语义图标例外 |
 | 快捷键角标 | 0-9 编号：`AppFonts::Get(Caption)` + `Indicator.Badge` 色；编号与内容间竖线改 1px Stroke.Divider、高 12px（M1） |
 | 命中高亮 | 搜索词着色 = Accent.Text（粗体不加） |
@@ -493,6 +493,8 @@ Load(themeName):
 
 > 每阶段 = 一个 PR（分支 `feature/fluent-p<N>-*`），CI（`.github/workflows/pull_request.yml`，Release x64 MSBuild）绿后合并。**本机无 MFC 构建环境，构建验证走 GitHub Actions**；GUI 走查由用户手工执行（本机运行 Release64 产物）。
 
+> **2026-12-16 回归修复状态**：本轮 DPI 字体缓存、主题刷新、侧栏键盘操作、Fluent option kind 与对比度审计相关变更仍处于独立任务待整合状态；纯 C++ 回归测试需在整合后统一接入 PR workflow。Windows/MFC 构建及下述 GUI 矩阵仍待验收，本记录不代表这些任务已完成或已通过 Windows GUI 验收。
+
 ### P0 设计系统落地（纯新增，零行为变更）
 
 | 票 | 内容 | 验收 |
@@ -592,3 +594,5 @@ Load(themeName):
 | D1–D4 对话框字体/布局/主题 | §4.3 + §5.6/5.7 |
 | D5 新旧图标并存 | §5.9 |
 | D6 HyperLink | §5.7 About 行 |
+
+> 缩略图性能说明以 §4.5/§5.3 为准：当前路径是后台线程预缩放并缓存，附录不再保留“paint 时重采样”或额外 LRU 缓存待办。
