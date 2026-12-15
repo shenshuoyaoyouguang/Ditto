@@ -37,32 +37,36 @@
 **Files:**
 - Modify: `src/Fonts.h`
 - Modify: `src/Fonts.cpp`
-- Test: `src/FontCachePolicy.h`
+- Create: `src/FontCachePolicy.h`
 - Test: `tests/test_font_cache_policy.cpp`
+- Modify: `.github/workflows/pull_request.yml`
 
 **Interfaces:**
-- Produces: `ditto::fonts::FindDpi(UINT dpi)` 返回该 DPI 对应缓存槽位索引，槽位策略为每个 DPI 仅一份、同 DPI 重复查询稳定，不因查另一个 DPI 而覆盖。
+- Produces: `ditto::fonts::FindFontSet(const std::vector<FontKey>& keys, UINT dpi, const std::wstring& family)` 返回匹配 DPI/字体家族的槽位索引，不存在时返回 -1。字体句柄按 DPI 与家族永久缓存，切换后仍保留旧句柄。
 
-- [ ] **Step 1: 写测试**：96 DPI 首次槽位、144 DPI 不同槽位、再次查 96 DPI 返回同一槽位。
+- [ ] **Step 1: 写测试**：96 DPI/Segoe UI 和 144 DPI/Segoe UI 分别不相同；再次查询前者命中原槽位；相同 DPI 的不同字体家族不共用槽位。
 - [ ] **Step 2: 验证 RED**：按测试文件注释的 `cl /nologo /std:c++17 /W4 /EHsc /I src` 命令运行，因策略接口缺失/不支持而失败。
-- [ ] **Step 3: 实现最小 DPI 槽位策略**；`AppFonts::Get/Init` 使用 per-DPI 字体组，保留旧句柄至进程结束，不再因某窗口 DPI 变化删除其他窗口正在使用的 HFONT。
+- [ ] **Step 3: 实现最小字体槽位策略**；`AppFonts::Get/Init` 使用 `(dpi,family)` 字体组，保留旧句柄至进程结束，不再因某窗口 DPI/主题字体变化删除其他窗口正在使用的 HFONT。
 - [ ] **Step 4: 验证 GREEN**：同一测试命令通过；项目 CI 可运行测试一并通过。
 
 ### Task 2: 打开 Fluent 窗口主题刷新
 
 **Files:**
+- Create: `src/ThemeRefreshPolicy.h`
+- Test: `tests/test_theme_refresh_policy.cpp`
 - Modify: `src/FluentDialog.h`
 - Modify: `src/FluentDialog.cpp`
 - Modify: `src/MainFrm.cpp`
 - Modify: `src/OptionsSheet.cpp`
+- Modify: `.github/workflows/pull_request.yml`
 
 **Interfaces:**
 - Produces: `CFluentDialog::RefreshThemeColors()` 与 `CFluentPropertyPage::RefreshThemeColors()`：从当前 token 快照重建画刷并重绘窗口及子控件。
 
-- [ ] **Step 1: 添加最小可测刷新契约测试**，检查公共主题刷新入口存在于 Fluent dialog/page 基类的无 MFC 声明 seam；断言刷新需覆盖 background/control surface 两种角色。
-- [ ] **Step 2: 验证 RED**：独立契约测试因接口契约缺失而失败。
+- [ ] **Step 1: 写测试**：`ThemeRefreshPolicy::NeedsBrushRefresh` 对首次创建与任一 Surface.Base/Surface.Elevated 变化返回 true，对相同颜色返回 false。
+- [ ] **Step 2: 验证 RED**：独立测试因策略接口缺失而失败。
 - [ ] **Step 3: 实现基类刷新入口**，并在 `RefreshCaptionColorsProc` 中对 Fluent dialogs/pages 执行刷新；Options 自身刷新其导航背景并将活动页纳入广播。
-- [ ] **Step 4: 验证 GREEN**：契约测试通过；Windows CI 编译验证消息映射、MFC 类型分派。
+- [ ] **Step 4: 验证 GREEN**：策略测试通过；Windows CI 编译验证消息映射、MFC 类型分派。
 
 ### Task 3: 侧栏键盘导航
 
@@ -85,20 +89,23 @@
 **Files:**
 - Create: `src/FluentOptionSubclass.h`
 - Create: `src/FluentOptionSubclass.cpp`
+- Create: `src/FluentOptionKind.h`
+- Test: `tests/test_fluent_option_kind.cpp`
 - Modify: `src/FluentOptionPaint.cpp`
 - Modify: `src/FluentOptionPaint.h`
 - Modify: `src/FluentDialog.cpp`
 - Modify: `src/FluentDialog.h`
 - Modify: `src/CP_Main.vcxproj`
 - Modify: `src/CP_Main.vcxproj.filters`
+- Modify: `.github/workflows/pull_request.yml`
 
 **Interfaces:**
-- Produces: `FluentOptionSubclass::Install(HWND parent)`，安裝子控件 subclass，按 control class/style 將 checkbox/radio/combo/button 的 WM_PAINT/WINDOW messages 导向现有 FluentOptionPaint，同时保留默认按钮命令语义和 DDX 所有权。
+- Produces: `FluentOptionSubclass::Install(HWND parent)`，安裝子控件 subclass，按 `FluentOptionKind::Classify(const wchar_t* className, DWORD style)` 将 checkbox/radio/combo/button 的 WM_PAINT/WINDOW messages 导向现有 FluentOptionPaint，同时保留默认按钮命令语义和 DDX 所有权。分类策略是 MFC-free seam。
 
-- [ ] **Step 1: 写 Windows 手工验收步骤**，覆盖普通/自动 checkbox、radio、dropdown、编辑控件，以及 DDX_Control 所有的 IDOK/IDCANCEL。
-- [ ] **Step 2: 验证 RED**：当前无安装入口；新增源码自检编译前应因 `FluentOptionSubclass` 声明缺失失败。
+- [ ] **Step 1: 写测试**：`test_fluent_option_kind` 覆盖 push button / checkbox / auto checkbox / radio / combo / unsupported class 与 style。
+- [ ] **Step 2: 验证 RED**：独立测试因分类接口缺失而失败。
 - [ ] **Step 3: 实现 subclass 安装与移除**，生命周期绑定父 dialog/page；不截断鼠标/键盘状态和 combo 展开行为；仅对支持的样式接管绘制。
-- [ ] **Step 4: 验证 GREEN**：源码一致性脚本、Windows Release 构建；人工检查不同控件与标准按钮行为。
+- [ ] **Step 4: 验证 GREEN**：独立分类测试、源码一致性脚本、Windows Release 构建；人工检查不同控件与标准按钮行为。
 
 ### Task 5: 对比度审计 7:1
 
@@ -121,7 +128,9 @@
 **Files:**
 - Modify: `docs/design/ui-fluent-redesign-plan.md`
 - Modify: `docs/superpowers/specs/2026-12-16-fluent-regressions-design.md`
+- Modify: `.github/workflows/pull_request.yml`
 
+- [ ] 将所有新建的纯 C++ 回归测试按 CI 现有格式加入 `.github/workflows/pull_request.yml`。
 - [ ] 删除 paint 时重采样/LRU 缓存建议，替换为当前后台预缩放缓存的事实；新增实现记录指向本计划交付的修复和未执行的 Windows GUI 验收。
 - [ ] 核对 §4.5、§5.3、§8 和附录引用无相互矛盾。
 
