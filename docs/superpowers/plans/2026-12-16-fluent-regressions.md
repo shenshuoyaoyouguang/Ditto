@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 剪贴数据、DB schema、网络行为和 Windows UI 技术栈不变。
-- 字体以 DPI 为键缓存，字体对象在进程期保持有效。
+- 每个 UI 线程按窗口 DPI 和实际字体家族缓存字体，字体对象的生命周期覆盖使用它的窗口。
 - Fluent 基类公开主题刷新接口；现有顶层窗口广播调用接口更新画刷并重绘。
 - 侧栏成为 Tab 停靠控件，支持方向键、Home/End、Enter/Space，并显示键盘焦点；筛选行为复用现有 parent notification。
 - 复用 `FluentOptionPaint` 实现现有复选框/单选框/下拉框绘制能力，避免再造控件层。
@@ -44,10 +44,9 @@
 **Interfaces:**
 - `ditto::fonts::FontCache::Get` 以 DPI 和实际字体家族定位稳定的字体组。各窗口显式传入 DPI，控件持有的旧句柄保持有效。
 
-- [ ] **Step 1: 写测试**：96 DPI/Segoe UI 和 144 DPI/Segoe UI 分别不相同；再次查询前者命中原槽位；相同 DPI 的不同字体家族不共用槽位。
-- [ ] **Step 2: 验证 RED**：按测试文件注释的 `cl /nologo /std:c++17 /W4 /EHsc /I src` 命令运行，因策略接口缺失/不支持而失败。
-- [ ] **Step 3: 实现最小字体槽位策略**；`AppFonts::Get/Init` 使用 `(dpi,family)` 字体组，保留旧句柄至进程结束，不再因某窗口 DPI/主题字体变化删除其他窗口正在使用的 HFONT。
-- [ ] **Step 4: 验证 GREEN**：同一测试命令通过；项目 CI 可运行测试一并通过。
+- [x] `AppFonts::Get` 按 DPI 和字体家族选取字体组。创建失败时优先回退到正文，再使用系统字体。
+- [x] `test_font_cache_policy` 验证 96 和 144 DPI 的控件借用不同 `HFONT`，改变字体家族后原句柄仍然有效。
+- [x] `test_list_layout_math` 覆盖从 125% 屏幕打开设置后切至 200%、100% 和返回原缩放时的按钮位置。
 
 ### Task 2: 打开 Fluent 窗口主题刷新
 
@@ -63,10 +62,8 @@
 **Interfaces:**
 - Produces: `CFluentDialog::RefreshThemeColors()` 与 `CFluentPropertyPage::RefreshThemeColors()`：从当前 token 快照重建画刷并重绘窗口及子控件。
 
-- [ ] **Step 1: 写测试**：`ThemeRefreshPolicy::NeedsBrushRefresh` 对首次创建与任一 Surface.Base/Surface.Elevated 变化返回 true，对相同颜色返回 false。
-- [ ] **Step 2: 验证 RED**：独立测试因策略接口缺失而失败。
-- [ ] **Step 3: 实现基类刷新入口**，并在 `RefreshCaptionColorsProc` 中对 Fluent dialogs/pages 执行刷新；Options 自身刷新其导航背景并将活动页纳入广播。
-- [ ] **Step 4: 验证 GREEN**：策略测试通过；Windows CI 编译验证消息映射、MFC 类型分派。
+- [x] `RefreshOpenWindowsTheme` 通知顶层窗口，设置窗口刷新所有已创建的属性页，包括隐藏页。
+- [x] `test_theme_refresh_policy` 覆盖画刷更新、延迟创建的页面、预览时重新显示粘贴窗口和关闭设置后的主题选择。
 
 ### Task 3: 侧栏键盘导航
 
@@ -79,10 +76,8 @@
 **Interfaces:**
 - Produces: `ditto::ui::MoveSidebarSelection(int current, int key, int count)`；方向键循环移动，Home/End 跳首尾，Space/Enter 保持当前选择并触发通知。
 
-- [ ] **Step 1: 写测试**：方向键环绕、Home/End、Space/Enter 以及非法当前索引边界。
-- [ ] **Step 2: 验证 RED**：独立测试编译运行，因映射函数缺失失败。
-- [ ] **Step 3: 实现映射并接入 `CSidebar`**：增加 `WS_TABSTOP`、焦点状态与 ring、键盘消息；通过现有 `NM_SIDEBAR_VIEW_CLICKED` 复用筛选路径。
-- [ ] **Step 4: 验证 GREEN**：单元测试通过；Windows GUI 走查 Tab → 侧栏、方向键、Home/End、Enter/Space。
+- [x] `CSidebar::PreTranslateMessage` 在主窗口快捷键之前处理侧栏导航，复用 `NM_SIDEBAR_VIEW_CLICKED`。
+- [x] `test_sidebar_keyboard` 验证方向键环绕、首尾跳转、确认、组合键放行、越界和取消星标后恢复类型筛选。
 
 ### Task 4: 安装现有 Fluent 原生控件绘制
 
@@ -104,15 +99,13 @@
 **Interfaces:**
 - `FluentOptionSubclass::Install(HWND parent)` 按 `FluentOptionKind::Classify` 的结果安装绘制回调。标准控件仍保留 DDX 绑定和原有输入处理，已有自绘按钮沿用原绘制路径。独立测试链接 `FluentOptionKind.cpp` 和 `FluentOptionSubclass.cpp`。
 
-- [ ] **Step 1: 写测试**：`test_fluent_option_kind` 覆盖 push button / checkbox / auto checkbox / radio / combo / unsupported class 与 style。
-- [ ] **Step 2: 验证 RED**：独立测试因分类接口缺失而失败。
-- [ ] **Step 3: 实现 subclass 安装与移除**，生命周期绑定父 dialog/page；不截断鼠标/键盘状态和 combo 展开行为；仅对支持的样式接管绘制。
-- [ ] **Step 4: 验证 GREEN**：独立分类测试、源码一致性脚本、Windows Release 构建；人工检查不同控件与标准按钮行为。
+- [x] 复用原生控件的消息处理和 DDX 绑定，安装和移除绘制回调。8 个使用中的下拉框启用固定高度自绘并保留字符串。
+- [x] `test_fluent_option_kind` 用 Win32 窗口检查重复安装、点击、移除、销毁、Unicode 文本、关联数据、树和列表颜色，以及下拉行与选中字段各自的高度。测试记录绘制调用，像素效果需在应用中检查。
 
 ### Task 5: 对比度审计 7:1
 
 **Files:**
-- Modify: `src/ThemeTokens.h`
+- Modify: `src/Theme.h`
 - Modify: `src/ThemeColorMath.h`
 - Modify: `src/Theme.cpp`
 - Test: `tests/test_theme_tokens.cpp`
@@ -120,10 +113,8 @@
 **Interfaces:**
 - 保持现有颜色不被自动改写；`AuditContrast` 报告 `Text.Primary / Surface.Base` 低于 7:1。
 
-- [ ] **Step 1: 写测试**：在 theme token 测试中使用独立已知色对，证明 4.5:1 至 7:1 之间的主文本不满足门槛，默认 Fluent Light/Dark 的主文本满足 7:1。
-- [ ] **Step 2: 验证 RED**：运行现有 `test_theme_tokens`，新断言失败。
-- [ ] **Step 3: 实现阈值一致化**：审计门槛 7:1，派生主文本/legacy 主题策略若当前没有纠正机制则只报告，不擅自重着色；注释准确区分审计和派生。
-- [ ] **Step 4: 验证 GREEN**：theme token/colors 测试通过，并运行全部独立测试。
+- [x] `AuditContrast` 采用 7:1 主文本审计阈值，保留主题原色。
+- [x] `test_theme_tokens` 验证白底 `#666666` 通过 4.5:1 但低于 7:1，默认深浅色主文本均达到 7:1。
 
 ### Task 6: 设计文档过期事项修订
 
@@ -132,14 +123,12 @@
 - Modify: `docs/superpowers/specs/2026-12-16-fluent-regressions-design.md`
 - Modify: `.github/workflows/pull_request.yml`
 
-- [ ] 将所有新建的纯 C++ 回归测试按 CI 现有格式加入 `.github/workflows/pull_request.yml`。
-- [ ] 删除 paint 时重采样/LRU 缓存建议，替换为当前后台预缩放缓存的事实；新增实现记录指向本计划交付的修复和未执行的 Windows GUI 验收。
-- [ ] 核对 §4.5、§5.3、§8 和附录引用无相互矛盾。
+- [x] 将新增测试加入 `.github/workflows/pull_request.yml`。
+- [x] §4.5、§5.3、§8 和附录统一引用现有后台预缩放缓存，并补充实机验收场景。
 
 ## 收尾验证
 
-- 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-vcxproj-consistency.ps1`（Windows 环境）。
-- 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-resource-ids.ps1`（Windows 环境）。
-- 按 `.github/workflows/pull_request.yml` 运行所有独立 `tests/test_*.cpp`；`test_xml_parity` 在 vcpkg tinyxml2 环境执行。
-- 运行 `msbuild CP_Main_10.sln /p:Configuration=Release /p:Platform=x64`。
-- Windows GUI 矩阵：混合 100%/150% DPI、亮暗切换时多个打开窗口、侧栏纯键盘操作、对话框原生控件亮暗模式。
+- [x] 用 PowerShell 运行 `scripts/check-vcxproj-consistency.ps1` 和 `scripts/check-resource-ids.ps1`。
+- [x] 用 MinGW-w64 编译独立测试，在 Wine 下运行。字体、控件测试使用虚拟显示器，XML 对照覆盖 30 个语言文件和 14 个主题。
+- [ ] 在 Windows 上运行 `msbuild CP_Main_10.sln /p:Configuration=Release /p:Platform=x64`。
+- [ ] 按重设计方案 §8 实机验证混合 DPI、明暗切换、主题预览、侧栏键盘操作及原生控件绘制。

@@ -288,11 +288,7 @@ class AppFonts {
 - **家族回退链（启动实测）**：`Segoe UI Variable` → `Segoe UI` → `Microsoft YaHei UI`。判定方式：对候选字体 `GetGlyphIndices` 测 `U+4E2D`（中）、`U+00E9`（拉丁扩展）均有字形且 `GDI_ERROR` 不存在则选定；`Segoe UI Variable` 仅 Win11 存在，探测失败自然落到 Segoe UI。
 - 字号 ramp（96dpi）：Caption 12 / Body 14 / Body Strong 14（FW_SEMIBOLD）/ Subtitle 16 / Title 20，全部 `CDPI::Scale` 后 `CreateFont`（负高度）。
 - `Font_Family` token 值为 `auto` 时走回退链，主题可显式指定家族名（老用户锁定字体的口子）。
-- 替换点（实施时逐一处理）：
-  - `QPasteWnd.cpp:2214,2221`（硬编码 Segoe UI 15/12pt）→ `AppFonts::Get(Body/Subtitle)`
-  - `QListCtrl.cpp:2310`（"Small Font"）→ `AppFonts::Get(Caption)`
-  - `DittoWindow.cpp:719-726`（标题栏字体）→ `AppFonts::Get(BodyStrong)` + `CaptionFontSize` token
-  - 各对话框 rc 的 MS Shell Dlg → 运行时由基类下发（见 4.3），rc 声明不再逐个改（改 rc 反而破坏 DLU 基准）
+- `CQPasteWnd::UpdateThemeFonts` 为搜索框和分组树选用 Body，为分组标签和提示条选用 Caption。快捷键角标沿用用户字号。标题栏沿用 `CaptionFontSize` 和独立的横竖排字体。对话框由基类下发字体，保留资源模板的 DLU 基准。
 
 ### 4.3 `src/FluentDialog.h/.cpp` — 对话框基类（最高杠杆点）
 
@@ -310,7 +306,7 @@ class CFluentPropertyPage : public CPropertyPage { /* 同上四件 */ };
 
 - **迁移方式 = 换基类**：`class COptionsGeneral : public CDialog` → `public CFluentDialog`（`CPropertyPage` 同理），现有 DDX/消息映射不动。改基类后删除各对话框里已有的空 `OnCtlColor`（D3 清理）。
 - rc 里的 `FONT 8, "MS Shell Dlg"` **保留不动**：模板字体只决定初始 DLU→px 换算，运行时 `WM_SETFONT` 覆盖显示字体；这样避免逐个改 20+ 处 rc 引发的布局回归。
-- 按钮：对话框内默认按钮样式交由 `CFluentButton`（4.4）逐个替换 `IDOK`/主要动作按钮；次要按钮先保持 comctl6 原生样式（v6 下已是 Win11 视觉），不强制全换。
+- `CFluentButton` 继续处理已绑定的自绘按钮。`FluentOptionSubclass` 为支持的普通按钮、复选框、单选框和字符串下拉框安装绘制回调，保留控件原有输入与 DDX 绑定。下拉行和选中字段分别更新高度，选中字段至少容纳当前字体。
 - **resize 行为统一**：现状仅 5 个对话框可缩放；基类默认给"右下角按钮组锚定 + 内容区拉伸"的通用 resizer 配置，个别对话框（如 About）关闭缩放。
 
 ### 4.4 `src/FluentButton.h/.cpp` — 三变体按钮
@@ -458,7 +454,8 @@ Load(themeName):
 
 - 新增 `Debug/Themes/Fluent Light.xml`、`Fluent Dark.xml`（完整 v4 字段集，值 = 3.1 表）。**注册表 `Theme2` 保持空默认值** —— 空即「跟随系统明暗」，`Theme.cpp` 的空名路径会按 `DarkAppWindows10Setting()` 解析为 Fluent Dark / Fluent Light。
   **不可**把默认值改成 `Fluent Light`：安装脚本从不写 `Theme2`，非空默认值会被启动时原样采用，而跟随系统的路径（`OnWinIniChange`）只在 Windows 广播变更时触发、启动时不跑 —— 暗色系统的全新安装会永远停在浅色。用户的显式选择（含第三方主题）仍写进 `Theme2`，不受影响；
-- 自动切换链路（已存在，改造点加粗）：`MainFrm.cpp:855` 定时器检测 `DarkAppWindows10Setting()` 变化 → **当前主题为 Fluent Light/Dark 成对时互换，用户手选的第三方主题不自动切**（弹托盘气泡提示一次）→ `m_Theme.Load` → `RefreshThemeColors()` 广播（`QPasteWnd.cpp:8122` 现链路）→ 各窗口 `DwmTheme::ApplyDarkCaption` + 重绘；
+- `CMainFrame::ActiveTheme` 统一选择主题。预览期间重新唤出快速粘贴窗口或更新系统强调色时，继续使用预览项。明确预览的 Fluent Light/Dark 保持所选明暗，预览“跟随系统”则响应系统变化。关闭设置后重新加载已保存的选择。
+- `RefreshOpenWindowsTheme` 通知已打开的顶层窗口。设置窗口同时刷新导航和全部已创建的属性页，其余页面首次打开时读取当前主题。
 - `Theme.cpp:74` 现有"空主题名 + 系统暗色 → DarkerDitto"逻辑废弃，改走 Fluent Dark。
 
 ### 6.3 新 UI 文案
@@ -533,7 +530,8 @@ Load(themeName):
 - 矩阵：DPI 100/125/150% × 亮/暗（含系统自动切换触发）× 英文/简中
 - 功能回归：复制各类内容（文本/HTML/RTF/图片/文件）→ 弹窗显示 → 搜索（命中高亮/无结果态）→ 0-9 粘贴 → 分组（建/移/树导航）→ 好友发送 → 脚本执行 → 删除（含批量）→ Options 全 8 页过一遍 → 编辑窗打开/保存
 - 视觉走查：深色下无白底控件残留；焦点环可见；hover 无残影；跨屏拖动即时缩放
-- 同时打开主窗口、设置和全局快捷键窗口，在 100% 和 150% 两块屏幕间移动其中一个。分别检查字体、下拉项、角标和导航文字，再切换系统明暗、预览主题并取消，回到已访问过的设置页确认颜色恢复。
+- 同时打开主窗口、设置和全局快捷键窗口，在 100% 和 150% 两块屏幕间移动其中一个。检查字体、下拉项、角标和导航文字。预览主题时隐藏并重新唤出主窗口，检查各页配色一致。取消预览后确认已打开窗口恢复原色。
+- 侧栏按 End 进入星标，取消筛选后重新聚焦侧栏，确认方向键从当前高亮项移动。将设置从 125% 移到 200% 再移回，检查下拉框选中项不裁字，导航和按钮回到初始位置。
 - 用 Tab 进入侧栏，检查 Enter 只切换筛选。用鼠标和键盘操作复选框、单选框、语言与主题下拉框，确认保存后值正确。树与列表检查内容区配色，日期时间选择器、列表表头等系统部件仍使用原生绘制。
 
 ### 风险表
