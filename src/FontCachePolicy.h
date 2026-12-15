@@ -16,6 +16,14 @@ enum FontToken
 
 namespace ditto::fonts {
 
+inline int FontHeight(FontToken token, unsigned int dpi)
+{
+	static constexpr int sizes[Font_Count] = { 12, 14, 14, 16, 20 };
+	if (token < 0 || token >= Font_Count)
+		return 0;
+	return -static_cast<int>((sizes[token] * (dpi ? dpi : 96u) + 48ULL) / 96);
+}
+
 // 控件通过 WM_SETFONT 借用字体，插入新的 DPI 或字体家族时必须保留原对象地址。
 template<class FontSet>
 class FontCache

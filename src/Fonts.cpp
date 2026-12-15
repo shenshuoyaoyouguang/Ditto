@@ -39,9 +39,8 @@ CFont* AppFonts::Get(FontToken token, UINT dpi)
 
 void AppFonts::BuildFont(CFont& font, FontToken token, UINT dpi)
 {
-	static constexpr int sizes[Font_Count] = { 12, 14, 14, 16, 20 };
 	LOGFONT lf{};
-	lf.lfHeight = -MulDiv(sizes[token], dpi, 96);
+	lf.lfHeight = ditto::fonts::FontHeight(token, dpi);
 	lf.lfWeight = token == Font_BodyStrong ? FW_SEMIBOLD : FW_NORMAL;
 	lf.lfCharSet = DEFAULT_CHARSET;
 	lf.lfOutPrecision = OUT_TT_PRECIS;
