@@ -102,12 +102,28 @@ void test_native_controls_keep_their_input_and_data()
 	assert(tree && list);
 	FluentOptionSubclass::Install(parent);
 	FluentOptionSubclass::Install(parent);
-	FluentOptionSubclass::RefreshControls(parent, 0xFFFFFF, 0, 0xEEEEEE, 0x111111, 30);
-	FluentOptionSubclass::RefreshControls(parent, 0x202020, 0xFFFFFF, 0x303030, 0xFEFEFE, 45);
+	constexpr WPARAM selection = static_cast<WPARAM>(-1);
+	FluentOptionSubclass::RefreshControls(parent, 0xFFFFFF, 0, 0xEEEEEE, 0x111111, 30, 24);
+	const LRESULT normalHeight = SendMessageW(combo, CB_GETITEMHEIGHT, selection, 0);
+	assert(normalHeight >= 24);
+	FluentOptionSubclass::RefreshControls(parent, 0x202020, 0xFFFFFF, 0x303030, 0xFEFEFE, 45, 36);
 	assert(TreeView_GetBkColor(tree) == 0x303030 && TreeView_GetTextColor(tree) == 0xFEFEFE);
 	assert(ListView_GetBkColor(list) == 0x202020 && ListView_GetTextColor(list) == 0xFFFFFF);
 	assert(ListView_GetTextBkColor(list) == 0x202020);
 	assert(SendMessageW(combo, CB_GETITEMHEIGHT, 0, 0) == 45);
+	// 原生控件可能将边框计入返回值，比较两档 DPI 间的高度差。
+	assert(SendMessageW(combo, CB_GETITEMHEIGHT, selection, 0) == normalHeight + 12);
+	HFONT largeFont = CreateFontW(-40, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+		OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, L"Arial");
+	assert(largeFont);
+	SendMessageW(combo, WM_SETFONT, reinterpret_cast<WPARAM>(largeFont), FALSE);
+	FluentOptionSubclass::RefreshControls(parent, 0xFFFFFF, 0, 0xEEEEEE, 0x111111, 45, 36);
+	assert(SendMessageW(combo, CB_GETITEMHEIGHT, selection, 0) >= 40);
+	SendMessageW(combo, WM_SETFONT, 0, FALSE);
+	assert(DeleteObject(largeFont));
+	FluentOptionSubclass::RefreshControls(parent, 0xFFFFFF, 0, 0xEEEEEE, 0x111111, 30, 24);
+	assert(SendMessageW(combo, CB_GETITEMHEIGHT, 0, 0) == 30);
+	assert(SendMessageW(combo, CB_GETITEMHEIGHT, selection, 0) == normalHeight);
 	constexpr wchar_t label[] = L"Fluent \u989c\u8272";
 	assert(SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label)) == 0);
 	assert(SendMessageW(combo, CB_SETITEMDATA, 0, itemData) != CB_ERR);

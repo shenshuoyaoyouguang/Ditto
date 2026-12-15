@@ -1005,6 +1005,7 @@ BOOL CQPasteWnd::HideQPasteWindow(bool releaseFocus, BOOL clearSearchData)
 		m_search.SetWindowText(_T(""));
 		m_bHandleSearchTextChange = true;
 		m_bShowStarredClips = false;
+		ApplyTypeFilter();
 
 		if (m_strSQLSearch.IsEmpty() == FALSE || m_pendingRefresh)
 		{
@@ -1065,8 +1066,7 @@ BOOL CQPasteWnd::ShowQPasteWindow(BOOL bFillList)
 
 	Log(StrF(_T("Start - ShowQPasteWindow - Fill List: %d, array count: %d"), bFillList, m_listItems.size()));
 
-	//Ensure we have the latest theme file, this checks the last write time so it doesn't read the file each time
-	CGetSetOptions::m_Theme.Load(CGetSetOptions::GetTheme(), false, true);
+	theApp.m_pMainFrame->ReloadActiveTheme();
 
 	SetCaptionColorActive(CGetSetOptions::m_bShowPersistent, theApp.GetConnectCV());
 	SetCaptionOn(CGetSetOptions::GetCaptionPos(), true, CGetSetOptions::m_Theme.GetCaptionSize(), CGetSetOptions::m_Theme.GetCaptionFontSize());
@@ -4187,6 +4187,7 @@ bool CQPasteWnd::DoModifierActiveActionMoveLast()
 bool CQPasteWnd::DoActionCancelFilter()
 {
 	m_bShowStarredClips = false;
+	ApplyTypeFilter();
 
 	FillList();
 
@@ -6268,12 +6269,11 @@ void CQPasteWnd::OnShowGroupsBottom()
 	return;
 }
 
-// sql fragment restricting the list to one clip type (plan section 5.5);
-// types live in the Data table, links are a cheap description prefix match
+// 星标与类型可以叠加，侧栏只高亮当前优先显示的一个视图。
 void CQPasteWnd::ApplyTypeFilter()
 {
 	m_chipBar.SetActive(m_typeFilter);
-	m_sidebar.SetActiveView(ChipFilterToView(m_typeFilter));
+	m_sidebar.SetActiveView(ditto::ui::ActiveSidebarView(m_typeFilter, m_bShowStarredClips));
 }
 
 LRESULT CQPasteWnd::OnChipClicked(WPARAM wParam, LPARAM lParam)
@@ -6298,24 +6298,14 @@ LRESULT CQPasteWnd::OnSidebarViewClicked(WPARAM wParam, LPARAM lParam)
 	if (view < 0 || view >= VIEW_COUNT)
 		return 0;
 
-	if (view == VIEW_STARRED)
-	{
-		m_typeFilter = CHIP_ALL;
-		m_bShowStarredClips = true;
-		ApplyTypeFilter();
-		m_sidebar.SetActiveView(VIEW_STARRED);
-		FillList(m_strSearch);
-		return 0;
-	}
-
 	if (view == VIEW_ALL && theApp.m_GroupID > 0)
 	{
 		// "all" also leaves the current group, back to the history root
 		theApp.EnterGroupID(-1);
 	}
 
-	m_typeFilter = view;
-	m_bShowStarredClips = false;
+	m_bShowStarredClips = view == VIEW_STARRED;
+	m_typeFilter = m_bShowStarredClips ? CHIP_ALL : view;
 	ApplyTypeFilter();
 	FillList(m_strSearch);
 
@@ -6457,6 +6447,7 @@ void CQPasteWnd::OnMenuSearchQuickPaste()
 void CQPasteWnd::OnMenuShowStarredClips()
 {
 	m_bShowStarredClips = !m_bShowStarredClips;
+	ApplyTypeFilter();
 
 	CString csText;
 	m_search.GetWindowText(csText);

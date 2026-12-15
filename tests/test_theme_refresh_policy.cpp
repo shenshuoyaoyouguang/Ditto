@@ -2,11 +2,38 @@
 
 #include <cassert>
 #include <cstdint>
+#include <string>
 
 using ditto::theme::ThemeRefreshPolicy;
 
+void test_preview_during_automatic_refresh()
+{
+	const std::wstring saved = L"Fluent Light";
+	std::wstring preview = L"Ocean";
+	// 重显和强调色变化都应刷新预览主题。
+	auto active = ThemeRefreshPolicy::SelectTheme(saved, preview, true);
+	assert(active.name == L"Ocean" && !active.syncFluentPair);
+
+	// 明确预览 Fluent Dark 时，浅色系统的计时器也不能切换或写回配对主题。
+	preview = L"Fluent Dark";
+	active = ThemeRefreshPolicy::SelectTheme(saved, preview, true);
+	assert(active.name == L"Fluent Dark" && !active.syncFluentPair);
+
+	// 空名称代表跟随系统，也是一项有效预览。
+	preview.clear();
+	active = ThemeRefreshPolicy::SelectTheme(saved, preview, true);
+	assert(active.name.empty() && !active.syncFluentPair);
+
+	assert(ThemeRefreshPolicy::ReloadOnClose(false, true));
+	active = ThemeRefreshPolicy::SelectTheme(saved, preview, false);
+	assert(active.name == L"Fluent Light" && active.syncFluentPair);
+	active = ThemeRefreshPolicy::SelectTheme(std::wstring(L"Ocean"), preview, false);
+	assert(active.name == L"Ocean" && !active.syncFluentPair);
+}
+
 int main()
 {
+	test_preview_during_automatic_refresh();
 	const std::uint32_t base = 0x00112233u;
 	const std::uint32_t elevated = 0x00445566u;
 
@@ -24,7 +51,6 @@ int main()
 	assert(pages[0].refreshCount == 1);
 	assert(pages[1].refreshCount == 1);
 	assert(pages[2].refreshCount == 0);
-	assert(ThemeRefreshPolicy::ReloadOnClose(false, true));
 	assert(ThemeRefreshPolicy::ReloadOnClose(true, false));
 	assert(!ThemeRefreshPolicy::ReloadOnClose(false, false));
 

@@ -31,9 +31,10 @@ void FluentDialogTheme::Refresh(CWnd& window)
 		body = (HFONT)font->GetSafeHandle();
 		AppFonts::ApplyToChildren(&window, dpi);
 	}
+	const auto metrics = FluentOptionPaint::GetMetrics(window.m_hWnd);
 	FluentOptionSubclass::RefreshControls(window.m_hWnd, theme.surfaceElevated, theme.textPrimary,
 		CGetSetOptions::m_Theme.GroupTreeBG(), CGetSetOptions::m_Theme.GroupTreeText(),
-		FluentOptionPaint::GetMetrics(window.m_hWnd).rowH);
+		metrics.rowH, metrics.comboH);
 	window.RedrawWindow(NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 

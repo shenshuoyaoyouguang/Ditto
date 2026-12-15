@@ -1,7 +1,25 @@
 #pragma once
 
+enum SidebarView
+{
+	VIEW_ALL = 0,
+	VIEW_TEXT,
+	VIEW_IMAGE,
+	VIEW_FILE,
+	VIEW_LINK,
+	VIEW_STARRED,
+	VIEW_COUNT
+};
+
 namespace ditto::ui
 {
+inline int ActiveSidebarView(int typeFilter, bool starred)
+{
+	if (starred)
+		return VIEW_STARRED;
+	return typeFilter >= VIEW_ALL && typeFilter <= VIEW_LINK ? typeFilter : -1;
+}
+
 // 使用 Win32 虚拟键值。返回 -1 表示交给主窗口的快捷键处理。
 inline int MoveSidebarSelection(int current, int key, int count, bool modified = false)
 {

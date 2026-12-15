@@ -7,6 +7,24 @@ namespace
 {
 constexpr UINT_PTR kSubclassId = 1;
 
+int ComboFieldHeight(HWND combo, int minimum)
+{
+	HDC dc = ::GetDC(combo);
+	if (!dc)
+		return minimum;
+
+	HGDIOBJ oldFont = ::SelectObject(dc, FluentOptionPaint::ControlFont(combo));
+	if (oldFont)
+	{
+		TEXTMETRICW metrics{};
+		if (::GetTextMetricsW(dc, &metrics) && metrics.tmHeight > minimum)
+			minimum = metrics.tmHeight;
+		::SelectObject(dc, oldFont);
+	}
+	::ReleaseDC(combo, dc);
+	return minimum;
+}
+
 LRESULT CALLBACK OptionSubclassProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
 	UINT_PTR id, DWORD_PTR reference)
 {
@@ -124,7 +142,7 @@ void FluentOptionSubclass::Remove(HWND parent)
 }
 
 void FluentOptionSubclass::RefreshControls(HWND parent, COLORREF background, COLORREF text,
-	COLORREF treeBackground, COLORREF treeText, int rowHeight)
+	COLORREF treeBackground, COLORREF treeText, int rowHeight, int fieldHeight)
 {
 	for (HWND child = ::GetWindow(parent, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT))
 	{
@@ -141,10 +159,13 @@ void FluentOptionSubclass::RefreshControls(HWND parent, COLORREF background, COL
 			ListView_SetTextBkColor(child, background);
 			ListView_SetTextColor(child, text);
 		}
-		else if (_wcsicmp(name, L"ComboBox") == 0 && rowHeight > 0 &&
+		else if (_wcsicmp(name, L"ComboBox") == 0 &&
 			FluentOptionKind::SupportsCombo(static_cast<DWORD>(::GetWindowLongPtrW(child, GWL_STYLE))))
 		{
-			::SendMessageW(child, CB_SETITEMHEIGHT, 0, rowHeight);
+			if (rowHeight > 0)
+				::SendMessageW(child, CB_SETITEMHEIGHT, 0, rowHeight);
+			if (fieldHeight > 0)
+				::SendMessageW(child, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), ComboFieldHeight(child, fieldHeight));
 		}
 	}
 }

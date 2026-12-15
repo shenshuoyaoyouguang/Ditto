@@ -19,7 +19,6 @@
 #include "ToolTipEx.h"
 #include "OptionsSheet.h"
 #include "FluentDialog.h"
-#include "ThemeRefreshPolicy.h"
 #include "DeleteClipData.h"
 #include "DatabaseUtilities.h"
 
@@ -130,6 +129,26 @@ static BOOL CALLBACK RefreshWindowThemeProc(HWND hwnd, LPARAM lParam)
 		((CFluentDialog*)pWnd)->RefreshThemeColors();
 
 	return TRUE;
+}
+
+ditto::theme::ThemeRefreshPolicy::Selection<CString> CMainFrame::ActiveTheme() const
+{
+	return ditto::theme::ThemeRefreshPolicy::SelectTheme(CGetSetOptions::GetTheme(), m_previewTheme,
+		m_pOptions && m_pOptions->m_themePreviewed);
+}
+
+void CMainFrame::PreviewTheme(const CString& name)
+{
+	m_previewTheme = name;
+	if (m_pOptions)
+		m_pOptions->m_themePreviewed = true;
+	CGetSetOptions::m_Theme.Load(name, false, true);
+	RefreshOpenWindowsTheme();
+}
+
+void CMainFrame::ReloadActiveTheme()
+{
+	CGetSetOptions::m_Theme.Load(ActiveTheme().name, false, true);
 }
 
 void CMainFrame::RefreshOpenWindowsTheme()
@@ -901,11 +920,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 		case SET_WINDOWS_THEME_TIMER:
 		{
 			KillTimer(SET_WINDOWS_THEME_TIMER);
-			auto theme = CGetSetOptions::GetTheme();
-
-			// the fluent pair follows the windows light/dark app setting,
-			// other themes keep the user's explicit choice
-			bool bFluentPair = (theme == _T("Fluent Light") || theme == _T("Fluent Dark"));
+			auto [theme, bFluentPair] = ActiveTheme();
 			bool bModeChanged = false;
 			if (bFluentPair)
 			{
@@ -1337,7 +1352,7 @@ void CMainFrame::OnFirstOption()
 
 		if(m_pOptions != NULL)
 		{
-			((COptionsSheet*)m_pOptions)->SetNotifyWnd(m_hWnd);
+			m_pOptions->SetNotifyWnd(m_hWnd);
 			m_pOptions->Create();
 			m_pOptions->ShowWindow(SW_SHOW);
 		}
@@ -1598,7 +1613,7 @@ LRESULT CMainFrame::OnDwmColorizationColorChanged(WPARAM wParam, LPARAM lParam)
 	// An accent-only change: no light/dark flip, so the paste window must not be
 	// rebuilt. CTheme::Load with bCheckLastWriteTime takes the unchanged-file
 	// path, which re-resolves the "accent" alias against the new system accent.
-	CGetSetOptions::m_Theme.Load(CGetSetOptions::GetTheme(), false, true);
+	ReloadActiveTheme();
 
 	// The top level windows (paste, edit frame, description popup, qr viewer,
 	// tooltip) cache their caption colours at creation time, so an accent-only

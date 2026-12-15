@@ -1,8 +1,28 @@
 #include "SidebarKeyboard.h"
 #include <cassert>
 
+void test_starred_sidebar_selection()
+{
+    using ditto::ui::ActiveSidebarView;
+    using ditto::ui::MoveSidebarSelection;
+
+    // 点击星标后取消或隐藏重置，下一次方向键应从“全部”出发。
+    assert(ActiveSidebarView(VIEW_ALL, true) == VIEW_STARRED);
+    const int reset = ActiveSidebarView(VIEW_ALL, false);
+    assert(reset == VIEW_ALL);
+    assert(MoveSidebarSelection(reset, 0x28, VIEW_COUNT) == VIEW_TEXT);
+
+    // 菜单允许叠加类型筛选，取消星标后应恢复仍在生效的类型。
+    assert(ActiveSidebarView(VIEW_IMAGE, true) == VIEW_STARRED);
+    assert(ActiveSidebarView(VIEW_IMAGE, false) == VIEW_IMAGE);
+    assert(ActiveSidebarView(VIEW_LINK, false) == VIEW_LINK);
+    assert(ActiveSidebarView(-1, false) == -1);
+    assert(ActiveSidebarView(VIEW_STARRED, false) == -1);
+}
+
 int main()
 {
+    test_starred_sidebar_selection();
     using ditto::ui::MoveSidebarSelection;
     assert(MoveSidebarSelection(0, 0x28, 6) == 1);
     assert(MoveSidebarSelection(5, 0x28, 6) == 0);

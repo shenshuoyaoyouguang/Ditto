@@ -92,11 +92,7 @@ FluentOptionPaint::Metrics FluentOptionPaint::GetMetrics(HWND hwndControl)
 	return m;
 }
 
-static HFONT ControlFont(HWND hwnd)
-{
-	HFONT font = (HFONT)::SendMessageW(hwnd, WM_GETFONT, 0, 0);
-	return font ? font : (HFONT)::GetStockObject(DEFAULT_GUI_FONT);
-}
+using FluentOptionPaint::ControlFont;
 
 CSize FluentOptionPaint::MeasureText(HWND hwndControl, const CString& csText)
 {

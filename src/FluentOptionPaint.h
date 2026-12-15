@@ -50,10 +50,7 @@ namespace FluentOptionPaint
 							// glyph look drawn rather than stepped
 		int radius;			// rounded corner radius, from RadiusControl
 		int rowH;			// combo drop item height, from RowHeightCompact
-		int comboH;			// combo field height; set via SetWindowPos, not
-							// CB_SETITEMHEIGHT (that one only affects list
-							// items and its wParam meaning is documented
-							// inconsistently across SDK revisions)
+		int comboH;			// 选中字段的最小高度，独立于下拉列表行高
 		int arrowZoneW;		// combo arrow hit zone
 		int arrowW;			// combo chevron width
 		int arrowH;			// combo chevron height
