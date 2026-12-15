@@ -17,6 +17,7 @@
 #include "Fonts.h"
 #include "DwmTheme.h"
 #include "DPI.h"
+#include "ListLayoutMath.h"
 #include "FluentDialog.h"
 #include "ThemeRefreshPolicy.h"
 #include "FluentOptionSubclass.h"
@@ -111,6 +112,7 @@ BEGIN_MESSAGE_MAP(COptionsSheet, CPropertySheet)
 	ON_WM_MEASUREITEM()
 	ON_LBN_SELCHANGE(IDC_NAV_LIST, OnNavSelect)
 	ON_WM_SIZE()
+	ON_MESSAGE(WM_DPICHANGED, OnDpiChanged)
 	ON_WM_CTLCOLOR()
 	//ON_WM_CLOSE()
 	//}}AFX_MSG_MAP
@@ -152,7 +154,8 @@ BOOL COptionsSheet::OnInitDialog()
 
 	CDPI dpi;
 	dpi.SetHwnd(m_hWnd);
-	m_navWidth = dpi.Scale(180);
+	m_initialDpi = m_layoutDpi = dpi.GetDPI();
+	m_navWidth = dpi.Scale(ListLayoutMath::kOptionsNavWidth);
 
 	if (GetTabControl() != NULL)
 	{
@@ -326,8 +329,11 @@ void COptionsSheet::ShiftFrameButtons()
 		if (pButton == NULL || pButton->GetSafeHwnd() == NULL)
 			continue;
 
-		pButton->MoveWindow(m_rcButtonBase[i].left + m_navWidth, m_rcButtonBase[i].top,
-			m_rcButtonBase[i].Width(), m_rcButtonBase[i].Height());
+		const CRect& base = m_rcButtonBase[i];
+		const auto rect = ListLayoutMath::OptionsControlRect({ static_cast<int>(base.left),
+			static_cast<int>(base.top), static_cast<int>(base.right), static_cast<int>(base.bottom) },
+			m_initialDpi, m_layoutDpi);
+		pButton->MoveWindow(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
 	}
 }
 
@@ -351,7 +357,8 @@ void COptionsSheet::ShiftPages()
 		ScreenToClient(rcPage);
 		// x is absolute (recorded origin + nav width), never relative to the
 		// current rect -- OnSize re-runs this on every resize.
-		pPage->MoveWindow(m_ptPageOrigin.x + m_navWidth, rcPage.top, rcPage.Width(), rcPage.Height());
+		int x = ListLayoutMath::ScaleValue(m_ptPageOrigin.x, m_layoutDpi, m_initialDpi);
+		pPage->MoveWindow(x + m_navWidth, rcPage.top, rcPage.Width(), rcPage.Height());
 	}
 }
 
@@ -432,6 +439,26 @@ void COptionsSheet::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct)
 		pDC->Rectangle(rcFocus);
 		pDC->SelectObject(pOldPen);
 	}
+}
+
+LRESULT COptionsSheet::OnDpiChanged(WPARAM wParam, LPARAM)
+{
+	if (!m_bNavCreated || !HIWORD(wParam))
+		return Default();
+	// 系统布局期间同步触发的 WM_SIZE 也要使用新 DPI。
+	m_layoutDpi = HIWORD(wParam);
+	m_navWidth = ListLayoutMath::ScaleValue(ListLayoutMath::kOptionsNavWidth, m_layoutDpi);
+	const LRESULT result = Default();
+	m_nav.SetFont(AppFonts::Inst().Get(Font_Body, m_layoutDpi));
+	const int rowHeight = ListLayoutMath::ScaleValue(34, m_layoutDpi);
+	for (int i = 0; i < m_nav.GetCount(); ++i)
+		m_nav.SetItemHeight(i, rowHeight);
+	CRect client;
+	GetClientRect(client);
+	LayoutNav(client.Width(), client.Height());
+	ShiftFrameButtons();
+	ShiftPages();
+	return result;
 }
 
 void COptionsSheet::OnSize(UINT nType, int cx, int cy)

@@ -182,8 +182,19 @@ static void test_group_header_and_list_rect()
 	CHECK_RECT(nr, 10, 44, 800, 568);
 }
 
+static void test_options_nav_and_button_keep_their_original_reference()
+{
+	// 从 125% 屏幕打开，原始按钮位置不含导航宽度。切换屏幕始终从原始位置计算。
+	const IntRect original{ 501, 400, 601, 430 };
+	CHECK_RECT(OptionsControlRect(original, 120, 120), 726, 400, 826, 430);
+	CHECK_RECT(OptionsControlRect(original, 120, 192), 1162, 640, 1322, 688);
+	CHECK_RECT(OptionsControlRect(original, 120, 96), 581, 320, 661, 344);
+	CHECK_RECT(OptionsControlRect(original, 120, 120), 726, 400, 826, 430);
+}
+
 int main()
 {
+	test_options_nav_and_button_keep_their_original_reference();
 	test_scale_value();
 	test_pill_rect();
 	test_hover_rect();

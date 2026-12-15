@@ -67,12 +67,24 @@ enum : int
 // Mirrors CDPI::Scale (DPI.h:22): MulDiv(x, dpi, 96), half-up rounding for
 // the non-negative values used in layout. Negative inputs round half away
 // from zero, matching MulDiv's documented rounding.
-inline int ScaleValue(int logical, int dpi)
+inline int ScaleValue(int logical, int dpi, int sourceDpi = 96)
 {
+	if (sourceDpi <= 0)
+		sourceDpi = 96;
 	long long product = (long long)logical * dpi;
 	if (product >= 0)
-		return (int)((product + 48) / 96);
-	return (int)((product - 48) / 96);
+		return (int)((product + sourceDpi / 2) / sourceDpi);
+	return (int)((product - sourceDpi / 2) / sourceDpi);
+}
+
+constexpr int kOptionsNavWidth = 180;
+
+// 原始坐标在打开设置时记录，已按初始 DPI 缩放，尚未叠加导航宽度。
+inline IntRect OptionsControlRect(IntRect original, int sourceDpi, int dpi)
+{
+	const int nav = ScaleValue(kOptionsNavWidth, dpi);
+	return { nav + ScaleValue(original.left, dpi, sourceDpi), ScaleValue(original.top, dpi, sourceDpi),
+		nav + ScaleValue(original.right, dpi, sourceDpi), ScaleValue(original.bottom, dpi, sourceDpi) };
 }
 
 // cy - Scale(searchRowStart - 5): the search row sits one bottom-gap above
