@@ -253,7 +253,6 @@ public:
 	bool DoActionToggleDescriptionWordWrap();
 	bool DoActionApplyLastSearch();
 	bool DoActionToggleSearchMethod();
-	bool DoActionPasteScript(CString scriptGuid);
 	bool DoActionMoveSelectionUp();
 	bool DoModifierActiveActionSelectionUp();
 	bool DoModifierActiveActionSelectionDown();
@@ -273,7 +272,6 @@ public:
 	bool DoClipCompare();
 	bool DoSelectLeftSideCompare();
 	bool DoSelectRightSideAndDoCompare();
-	bool DoExportToQRCode();
 	bool DoExportToTextFile();
 	bool DoExportToGoogleTranslate();
 	bool DoExportToWebSearch();
@@ -414,7 +412,6 @@ protected:
     afx_msg void OnMenuSenttoFriendTwelve();
     afx_msg void OnMenuSenttoFriendTwo();
     afx_msg void OnMenuSenttoFriendone();
-    afx_msg void OnMenuSenttoPromptforip();
     afx_msg void OnMenuGroupsMovetogroup();
     afx_msg void OnMenuPasteplaintextonly();
     afx_msg void OnMenuHelp();
@@ -478,9 +475,7 @@ protected:
     afx_msg void OnMenuNewclip();
     afx_msg void OnUpdateMenuEdititem(CCmdUI *pCmdUI);
     afx_msg void OnUpdateMenuNewclip(CCmdUI *pCmdUI);
-    afx_msg void OnAddinSelect(UINT id);
 	afx_msg void OnCustomSendToFriend(UINT idIn);
-	afx_msg void OnChaiScriptPaste(UINT idIn);
     afx_msg LRESULT OnSelectAll(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnShowHideScrollBar(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnUpdateScrollBar(WPARAM wParam, LPARAM lParam);

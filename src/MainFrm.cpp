@@ -15,7 +15,6 @@
 #include "GlobalClips.h"
 #include "WndEx.h"
 #include "EditFrameWnd.h"
-#include "QRCodeViewer.h"
 #include "ToolTipEx.h"
 #include "OptionsSheet.h"
 #include "FluentDialog.h"
@@ -120,8 +119,6 @@ static BOOL CALLBACK RefreshWindowThemeProc(HWND hwnd, LPARAM lParam)
 		((CWndEx*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(CEditFrameWnd)))
 		((CEditFrameWnd*)pWnd)->RefreshThemeColors();
-	else if (pWnd->IsKindOf(RUNTIME_CLASS(QRCodeViewer)))
-		((QRCodeViewer*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(CToolTipEx)))
 		((CToolTipEx*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(COptionsSheet)))
