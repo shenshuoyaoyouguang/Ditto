@@ -122,9 +122,6 @@ CString ActionEnums::EnumDescription(ActionEnumValues value)
 	case EXPORT_TO_TEXT_FILE:
 		val = "Export To Text File";
 		break;
-	case EXPORT_TO_QR_CODE:
-		val = "Export To QR Code";
-		break;
 	case EXPORT_TO_GOOGLE_TRANSLATE:
 		val = "Export To Google Translate";
 		break;
@@ -578,6 +575,8 @@ bool ActionEnums::UserConfigurable(ActionEnumValues value)
 	case ActionEnums::TOGGLEFILELOGGING:
 	case ActionEnums::TOGGLEOUTPUTDEBUGSTRING:
 	case ActionEnums::HOMELIST:
+	case ActionEnums::EXPORT_TO_QR_CODE:
+	case ActionEnums::PASTE_SCRIPT:
 		return false;
 	}
 

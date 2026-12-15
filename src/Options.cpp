@@ -39,7 +39,6 @@ long CGetSetOptions::m_bDoubleClickingOnCaptionDoes;
 BOOL CGetSetOptions::m_bPrompForNewGroupName;
 BOOL CGetSetOptions::m_bSendPasteOnFirstTenHotKeys;
 CSendClients CGetSetOptions::m_SendClients[MAX_SEND_CLIENTS];
-long CGetSetOptions::m_lAutoSendClientCount;
 CString CGetSetOptions::m_csIPListToPutOnClipboard;
 BOOL CGetSetOptions::m_bLogSendReceiveErrors;
 BOOL CGetSetOptions::m_HideDittoOnHotKeyIfAlreadyShown;
@@ -242,8 +241,6 @@ void CGetSetOptions::LoadSettings()
 		data.m_processFilters = GetRegexFilterByProcessName(i);
 		m_regexHelper.Add(i, data);
 	}
-
-	GetClientSendCount();
 
 	m_Theme.Load(GetTheme());
 
@@ -1301,9 +1298,6 @@ void CGetSetOptions::SetSendClients(CSendClients Client, int nPos)
 	cs.Format(_T("sendclient_ip_%d"), nPos);
 	SetProfileString(cs, Client.csIP);
 
-	cs.Format(_T("sendclient_autosend_%d"), nPos);
-	SetProfileLong(cs, Client.bSendAll);
-
 	cs.Format(_T("sendclient_description_%d"), nPos);
 	SetProfileString(cs, Client.csDescription);
 
@@ -1321,28 +1315,12 @@ CSendClients CGetSetOptions::GetSendClients(int nPos)
 	cs.Format(_T("sendclient_ip_%d"), nPos);
 	Client.csIP = GetProfileString(cs, "");
 
-	cs.Format(_T("sendclient_autosend_%d"), nPos);
-	Client.bSendAll = GetProfileLong(cs, FALSE);
-
 	cs.Format(_T("sendclient_description_%d"), nPos);
 	Client.csDescription = GetProfileString(cs, "");
 
 	m_SendClients[nPos] = Client;
 
 	return Client;
-}
-
-void CGetSetOptions::GetClientSendCount()
-{
-	m_lAutoSendClientCount = 0;
-	for(int i = 0; i < MAX_SEND_CLIENTS; i++)
-	{
-		if(m_SendClients[i].csIP.GetLength() > 0)
-		{
-			if(m_SendClients[i].bSendAll)
-				m_lAutoSendClientCount++;
-		}
-	}
 }
 
 CString	CGetSetOptions::GetListToPutOnClipboard()			

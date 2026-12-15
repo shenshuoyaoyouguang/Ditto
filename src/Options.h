@@ -10,10 +10,8 @@ class CSendClients
 public:
 	CSendClients()
 	{
-		bSendAll = FALSE;
 		bShownFirstError = FALSE;
 	}
-	BOOL bSendAll;
 	CString csIP;
 	CString csDescription;
 	BOOL bShownFirstError;
@@ -238,8 +236,6 @@ public:
 	static BOOL		GetSendPasteOnFirstTenHotKeys();
 
 	static CSendClients m_SendClients[MAX_SEND_CLIENTS];
-	static long		m_lAutoSendClientCount;
-	static void		GetClientSendCount();
 	static void		SetSendClients(CSendClients Client, int nPos);
 	static CSendClients		GetSendClients(int nPos);
 

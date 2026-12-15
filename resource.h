@@ -271,7 +271,6 @@
 #define IDC_DATABASE_SIZE               1014
 #define IDC_LIST1                       1014
 #define IDC_ADD                         1015
-#define IDC_CHECK_SEND_ALL              1015
 #define IDC_CLIPS_SENT                  1015
 #define IDC_DELETE                      1016
 #define IDC_EDIT_IP                     1016
@@ -738,7 +737,6 @@
 #define ID_FIRST_SCALEIMAGESTOFITWINDOW 32884
 #define ID_QUICKOPTIONS_SHOWINTASKBAR   32885
 #define ID_FIRST_DELETECLIPDATA         32886
-#define ID_MENU_VIEWASQRCODE            32887
 #define ID_MENU_EXPORT32888             32888
 #define ID_EXPORT_EXPORTTOTEXTFILE      32889
 #define ID_MENU_PASTESPECIAL            32890
