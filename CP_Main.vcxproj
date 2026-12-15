@@ -799,6 +799,7 @@
     <ClInclude Include="src\ChaiScriptXml.h" />
     <ClInclude Include="src\Client.h" />
     <ClInclude Include="src\Clip.h" />
+    <ClInclude Include="src\ClipDuplicate.h" />
     <ClInclude Include="src\ClipboardSaveRestore.h" />
     <ClInclude Include="src\ClipboardViewer.h" />
     <ClInclude Include="src\ClipCompare.h" />
@@ -818,6 +819,7 @@
     <ClInclude Include="src\CustomFriendsHelper.h" />
     <ClInclude Include="src\DatabaseUtilities.h" />
     <ClInclude Include="src\DeleteClipData.h" />
+    <ClInclude Include="src\DeleteClipDataSort.h" />
     <ClInclude Include="src\DialogResizer.h" />
     <ClInclude Include="src\DIBAPI.H" />
     <ClInclude Include="src\DimWnd.h" />

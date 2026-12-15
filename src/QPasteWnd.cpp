@@ -969,6 +969,8 @@ BOOL CQPasteWnd::HideQPasteWindow(bool releaseFocus, BOOL clearSearchData)
 		ATL::CCritSecLock csLock(m_CritSection.m_sect);
 
 		m_bStopQuery = true;
+		++m_listGeneration;
+		m_loadItems.clear();
 	}
 
 	theApp.m_bShowingQuickPaste = false;
@@ -1136,7 +1138,7 @@ BOOL CQPasteWnd::OpenID(int id, CSpecialPasteOptions pasteOptions)
 
 	paste.m_bSendPaste = CGetSetOptions::m_bSendPasteMessageAfterSelection == TRUE ? true : false;
 	paste.m_pasteOptions = pasteOptions;
-	paste.m_pastedFromGroup = (theApp.m_GroupID > 0);
+	paste.m_pastedFromGroup = OrderGroupId() >= 0;
 
 	paste.GetClipIDs().Add(id);
 
@@ -1189,7 +1191,7 @@ BOOL CQPasteWnd::OpenSelection(CSpecialPasteOptions pasteOptions)
 
 	paste.m_bSendPaste = CGetSetOptions::m_bSendPasteMessageAfterSelection == TRUE ? true : false;
 	paste.m_pasteOptions = pasteOptions;
-	paste.m_pastedFromGroup = (theApp.m_GroupID > 0);
+	paste.m_pastedFromGroup = OrderGroupId() >= 0;
 
 
 	paste.GetClipIDs().Copy(IDs);
@@ -1347,11 +1349,12 @@ LRESULT CQPasteWnd::OnReloadClipInUI(WPARAM wParam, LPARAM lParam)
 	CppSQLite3Query q = theApp.m_db.execQueryEx(_T("SELECT clipOrder, clipGroupOrder, lastPasteDate, mText FROM Main WHERE lID = %d"), clipId);
 	if (q.eof() == false)
 	{
-		double order = q.getFloatField(_T("clipOrder"));
-		double orderGroup = q.getFloatField(_T("clipGroupOrder"));
+		double order = q.getFloatField(_T("clipOrder"), ListQuery::NullOrder);
+		double orderGroup = q.getFloatField(_T("clipGroupOrder"), ListQuery::NullOrder);
 		auto lastPasted = q.getInt64Field(_T("lastPasteDate"));
 		CString description = q.getStringField(_T("mText"));
 
+		ATL::CCritSecLock lock(m_CritSection.m_sect);
 		std::vector<CMainTable>::iterator iter = m_listItems.begin();
 		while (iter != m_listItems.end())
 		{
@@ -1366,21 +1369,15 @@ LRESULT CQPasteWnd::OnReloadClipInUI(WPARAM wParam, LPARAM lParam)
 						iter->m_clipOrder = order;
 						iter->m_clipGroupOrder = orderGroup;
 
-						if (theApp.m_GroupID > 0)
-						{
-							std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-						}
-						else
-						{
-							std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-						}
+						ARRAY ids;
+						ids.Add(clipId);
+						SortCachedClips(ids);
 					}
 
 					foundClip = TRUE;
 
 					m_lstHeader.RefreshVisibleRows();
 					m_lstHeader.RedrawWindow();
-					SelectFocusID();
 				}
 				else if (updateFlags & UPDATE_CLIP_DESCRIPTION)
 				{
@@ -1537,7 +1534,7 @@ void CQPasteWnd::UpdateStatus(bool bRepaintImmediately)
 	SetCustomWindowTitle(windowTitle);
 }
 
-BOOL CQPasteWnd::FillList(CString csSQLSearch)
+BOOL CQPasteWnd::FillList(CString csSQLSearch, const ARRAY* selection)
 {
 	KillTimer(TIMER_DO_SEARCH);
 
@@ -1550,45 +1547,16 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch)
 	{
 		ATL::CCritSecLock csLock(m_CritSection.m_sect);
 		m_bStopQuery = true;
+		++m_listGeneration;
+		m_loadItems.clear();
+		m_countReady = false;
 	}
 
-	CString strFilter;
-	CString strParentFilter;
-	CString strStarredFilter = CString(ListQuery::StarredFilterSql().c_str());
-	CString csSort;
-
-	// History Groupiter->m_stickyClipGroupOrder = clip.m_stickyClipGroupOrder;
-	if (m_bShowStarredClips)
-	{
-		csSort = CString(ListQuery::MainSortSql().c_str());
-
-		strFilter = strStarredFilter;
-	}
-	else if (theApp.m_GroupID < 0)
-	{
-		//do not change this this directly relates to the views in the Main table
-		csSort = CString(ListQuery::MainSortSql().c_str());
-
-		strFilter = CString(ListQuery::TopLevelFilterSql(
-			CGetSetOptions::m_bShowAllClipsInMainList != FALSE,
-			CGetSetOptions::GetShowGroupsInMainList() != FALSE).c_str());
-	}
-	else
-		// it's some other group
-	{
-		//do not change this this directly relates to the views in the Main table
-		csSort = CString(ListQuery::GroupSortSql().c_str());
-
-		//Main.stickyClipGroupOrder DESC, Main.clipGroupOrder DESC";//
-
-		if (theApp.m_GroupID >= 0)
-		{
-			strFilter = CString(ListQuery::GroupFilterSql(theApp.m_GroupID).c_str());
-			strParentFilter = strFilter;
-		}
-
+	const auto view = ListQuery::BaseViewSql(m_bShowStarredClips, theApp.m_GroupID,
+		CGetSetOptions::m_bShowAllClipsInMainList != FALSE, CGetSetOptions::GetShowGroupsInMainList() != FALSE);
+	CString strFilter(view.filter.c_str());
+	if (OrderGroupId() >= 0)
 		m_stGroup.SetWindowText(theApp.m_GroupText);
-	}
 
 	CRect crRect;
 	GetClientRect(crRect);
@@ -1677,7 +1645,7 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch)
 			std::wstring((LPCTSTR)descriptionSql),
 			std::wstring((LPCTSTR)quickPasteSql),
 			std::wstring((LPCTSTR)fullTextSql),
-			std::wstring((LPCTSTR)strParentFilter),
+			view.parentFilter,
 			m_bShowStarredClips,
 			fullTextActive).c_str());
 
@@ -1696,32 +1664,38 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch)
 			std::wstring((LPCTSTR)strFilter), m_typeFilter).c_str());
 	}
 
-	//Format the count and select sql queries for the thread
+	m_listFilter = strFilter.GetString();
 	countSql = CString(ListQuery::BuildCountSql(
 		std::wstring((LPCTSTR)IsDistinct),
 		std::wstring((LPCTSTR)dataJoin),
-		std::wstring((LPCTSTR)strFilter)).c_str());
+		m_listFilter).c_str());
 
 	sql = CString(ListQuery::BuildPageSql(
 		std::wstring((LPCTSTR)IsDistinct),
 		std::wstring((LPCTSTR)dataJoin),
-		std::wstring((LPCTSTR)strFilter),
-		std::wstring((LPCTSTR)csSort)).c_str());
+		m_listFilter, view.sort).c_str());
 
 
+	CString selectionSql;
+	m_restoreSelection.RemoveAll();
+	if (selection && selection->GetSize() > 0)
 	{
-		ATL::CCritSecLock csLock(m_CritSection.m_sect);
-		m_listItems.clear();
+		m_restoreSelection.Copy(*selection);
+		const std::vector<int> ids(selection->GetData(), selection->GetData() + selection->GetSize());
+		selectionSql = ListQuery::BuildSelectionSql(m_listFilter, ids, view.sort).c_str();
 	}
-
 	m_noSearchResults = false;
 	m_lstHeader.SetItemCount(0);
 	m_lstHeader.RefreshVisibleRows();
 
 	CPoint loadItem(-1, m_lstHeader.GetCountPerPage() + 2);
-	m_loadItems.push_back(loadItem);
-
-	m_thread.SetSearchSql(sql, countSql);
+	{
+		ATL::CCritSecLock csLock(m_CritSection.m_sect);
+		m_listItems.clear();
+		m_loadItems.push_back(loadItem);
+		m_thread.SetSearchSql(sql, countSql, selectionSql);
+		ResetEvent(m_thread.m_SearchingEvent);
+	}
 	m_thread.FireLoadItems(true);
 
 	MoveControls();
@@ -3029,8 +3003,6 @@ bool CQPasteWnd::DeleteClips(CClipIDs& IDs, ARRAY& Indexs)
 		}
 	}
 
-	CClip::m_LastAddedCRC = 0;
-
 	m_extraDataThread.FireLoadAccelerators();
 
 	m_lstHeader.SetItemCountEx(m_lstHeader.GetItemCount() - erasedCount);
@@ -3400,16 +3372,16 @@ bool CQPasteWnd::DoAction(CAccel a)
 		ret = DoSaveCurrentClipboard();
 		break;
 	case ActionEnums::MOVE_CLIP_DOWN:
-		ret = DoMoveClipDown();
+		ret = DoMoveClip(false);
 		break;
 	case ActionEnums::MOVE_CLIP_UP:
-		ret = DoMoveClipUp();
+		ret = DoMoveClip(true);
 		break;
 	case ActionEnums::MOVE_CLIP_TOP:
-		ret = DoMoveClipTOP();
+		ret = DoMoveClip(true, true);
 		break;
 	case ActionEnums::MOVE_CLIP_LAST:
-		ret = DoMoveClipLast();
+		ret = DoMoveClip(false, true);
 		break;
 	case ActionEnums::FILTER_ON_SELECTED_CLIP:
 		ret = DoFilterOnSelectedClip();
@@ -4816,208 +4788,60 @@ bool CQPasteWnd::DoSaveCurrentClipboard()
 	return true;
 }
 
-bool CQPasteWnd::DoMoveClipDown()
+int CQPasteWnd::OrderGroupId() const
 {
-	ARRAY IDs;
-	m_lstHeader.GetSelectionItemData(IDs);
-
-	m_actions.m_handleRepeatKeys = true;
-
-	if (IDs.GetCount() > 0)
-	{
-		bool sort = false;
-		for (int i = ((int)IDs.GetCount()) - 1; i >= 0; i--)
-		{
-			int id = IDs[i];
-			CClip clip;
-			if (clip.LoadMainTable(id))
-			{
-				clip.MoveDown(theApp.m_GroupID);
-				clip.ModifyMainTable();
-
-				sort = SyncClipDataToArrayData(clip);
-			}
-		}
-
-		if (sort)
-		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
-
-			m_lstHeader.RefreshVisibleRows();
-			m_lstHeader.RedrawWindow();
-		}
-	}
-
-	return true;
+	return m_bShowStarredClips ? -1 : theApp.m_GroupID;
 }
 
-bool CQPasteWnd::DoMoveClipUp()
+void CQPasteWnd::SortCachedClips(ARRAY& ids, bool reload)
 {
-	ARRAY IDs;
-	m_lstHeader.GetSelectionItemData(IDs);
-
-	m_actions.m_handleRepeatKeys = true;
-
-	if (IDs.GetCount() > 0)
 	{
-		bool sort = false;
-		for (int i = 0; i < IDs.GetCount(); i++)
+		ATL::CCritSecLock lock(m_CritSection.m_sect);
+		if (!reload && m_countReady && m_loadItems.empty() &&
+			ListQuery::CanSortCache(m_listItems, m_lstHeader.GetItemCount()))
 		{
-			int id = IDs[i];
-			CClip clip;
-			if (clip.LoadMainTable(id))
-			{
-				clip.MoveUp(theApp.m_GroupID);
-				clip.ModifyMainTable();
-
-				sort = SyncClipDataToArrayData(clip);
-			}
-		}
-
-		if (sort)
-		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
-
-			m_lstHeader.RefreshVisibleRows();
-			m_lstHeader.RedrawWindow();
+			const bool grouped = OrderGroupId() >= 0;
+			std::sort(m_listItems.begin(), m_listItems.end(), [grouped](const CMainTable& a, const CMainTable& b) {
+				return ListQuery::RowBefore(a, b, grouped);
+			});
+			SelectIds(ids);
+			return;
 		}
 	}
-
-	return true;
+	// 跨页或重新编号后，旧下标失效。保留搜索前缀并用实际排名恢复选择。
+	CString search;
+	m_search.GetWindowText(search);
+	FillList(search, &ids);
 }
 
-bool CQPasteWnd::DoMoveClipLast()
+bool CQPasteWnd::DoMoveClip(bool up, bool toEdge)
 {
 	ARRAY IDs;
 	m_lstHeader.GetSelectionItemData(IDs);
-
-	if (IDs.GetCount() > 0)
+	m_actions.m_handleRepeatKeys = !toEdge;
+	const int count = static_cast<int>(IDs.GetCount());
+	const bool forward = toEdge ? !up : up;
+	bool moved = false;
+	bool renumbered = false;
+	int previousId = -1;
+	for (int i = 0; i < count; ++i)
 	{
-		bool sort = false;
-		for (int i = 0; i < IDs.GetCount(); i++)
+		const int id = IDs[forward ? i : count - 1 - i];
+		CClip clip;
+		if (clip.LoadMainTable(id) && clip.MoveInList(OrderGroupId(), m_listFilter, up, toEdge, previousId, renumbered))
 		{
-			int id = IDs[i];
-			CClip clip;
-			if (clip.LoadMainTable(id))
-			{
-				if (theApp.m_GroupID > 0)
-				{
-					clip.MakeLastGroupOrder();
-				}
-				else
-				{
-					clip.MakeLastOrder();
-				}
-				clip.ModifyMainTable();
-
-				//have we loaded all clips, if so then sort and select
-				if (m_listItems.size() == m_lstHeader.GetItemCount())
-				{
-					sort = SyncClipDataToArrayData(clip);
-				}
-				else
-				{
-					//haven't loaded all clips so this will be out of what we have loaded
-					//remove this from the list, will be shown as they scroll down the list
-					std::vector<CMainTable>::iterator iter = m_listItems.begin();
-					while (iter != m_listItems.end())
-					{
-						if (iter->m_lID == clip.ID())
-						{
-							m_listItems.erase(iter);
-							break;
-						}
-						iter++;
-					}
-				}
-			}
+			moved = true;
+			if (!renumbered)
+				SyncClipDataToArrayData(clip);
 		}
-
-		if (sort)
-		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
-		}
-
+		previousId = id;
+	}
+	if (moved)
+	{
+		SortCachedClips(IDs, renumbered);
 		m_lstHeader.RefreshVisibleRows();
 		m_lstHeader.RedrawWindow();
 	}
-
-	return true;
-}
-
-bool CQPasteWnd::DoMoveClipTOP()
-{
-	ARRAY IDs;
-	m_lstHeader.GetSelectionItemData(IDs);
-
-	if (IDs.GetCount() > 0)
-	{
-		bool sort = false;
-		for (int i = 0; i < IDs.GetCount(); i++)
-		{
-			int id = IDs[i];
-			CClip clip;
-			if (clip.LoadMainTable(id))
-			{
-				if (theApp.m_GroupID > 0)
-				{
-					clip.MakeLatestGroupOrder();
-				}
-				else
-				{
-					clip.MakeLatestOrder();
-				}
-				clip.ModifyMainTable();
-
-				sort = SyncClipDataToArrayData(clip);
-			}
-		}
-
-		if (sort)
-		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
-
-			m_lstHeader.RefreshVisibleRows();
-			m_lstHeader.RedrawWindow();
-		}
-	}
-
 	return true;
 }
 
@@ -5289,25 +5113,15 @@ bool CQPasteWnd::OnMakeTopSticky(bool forceSort)
 			CClip clip;
 			if (clip.LoadMainTable(id))
 			{
-				clip.MakeStickyTop(theApp.m_GroupID);
-				clip.ModifyMainTable();
-
-				sort = SyncClipDataToArrayData(clip);
+				clip.MakeStickyTop(OrderGroupId());
+				if (clip.ModifyMainTable())
+					sort |= SyncClipDataToArrayData(clip);
 			}
 		}
 
 		if (sort)
 		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
+			SortCachedClips(IDs);
 
 			m_lstHeader.RefreshVisibleRows();
 			m_lstHeader.RedrawWindow();
@@ -5331,25 +5145,15 @@ bool CQPasteWnd::OnMakeLastSticky()
 			CClip clip;
 			if (clip.LoadMainTable(id))
 			{
-				clip.MakeStickyLast(theApp.m_GroupID);
-				clip.ModifyMainTable();
-
-				sort = SyncClipDataToArrayData(clip);
+				clip.MakeStickyLast(OrderGroupId());
+				if (clip.ModifyMainTable())
+					sort |= SyncClipDataToArrayData(clip);
 			}
 		}
 
 		if (sort)
 		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			SelectIds(IDs);
+			SortCachedClips(IDs);
 
 			m_lstHeader.RefreshVisibleRows();
 			m_lstHeader.RedrawWindow();
@@ -5372,21 +5176,9 @@ bool CQPasteWnd::OnRemoveStickySetting()
 			RemoveStickyInternal(IDs[i], sort);
 		}
 
-		//theApp.m_FocusID = id;
-
 		if (sort)
 		{
-			if (theApp.m_GroupID > 0)
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::GroupSortDesc);
-			}
-			else
-			{
-				std::sort(m_listItems.begin(), m_listItems.end(), CMainTable::SortDesc);
-			}
-
-			//SelectFocusID();
-
+			SortCachedClips(IDs);
 			m_lstHeader.RefreshVisibleRows();
 			m_lstHeader.RedrawWindow();
 		}
@@ -5398,32 +5190,8 @@ bool CQPasteWnd::OnRemoveStickySetting()
 void CQPasteWnd::RemoveStickyInternal(int id, bool& sort)
 {
 	CClip clip;
-	if (clip.LoadMainTable(id))
-	{
-		if (clip.RemoveStickySetting(theApp.m_GroupID))
-		{
-			clip.ModifyMainTable();
-
-			std::vector<CMainTable>::iterator iter = m_listItems.begin();
-			while (iter != m_listItems.end())
-			{
-				if (iter->m_lID == id)
-				{
-					if (theApp.m_GroupID > 0)
-					{
-						iter->m_stickyClipGroupOrder = clip.m_stickyClipGroupOrder;
-					}
-					else
-					{
-						iter->m_stickyClipOrder = clip.m_stickyClipOrder;
-					}
-					sort = true;
-					break;
-				}
-				iter++;
-			}
-		}
-	}
+	if (clip.LoadMainTable(id) && clip.RemoveStickySetting(OrderGroupId()) && clip.ModifyMainTable())
+		sort |= SyncClipDataToArrayData(clip);
 }
 
 bool CQPasteWnd::OnNewClip()
@@ -5744,7 +5512,7 @@ void CQPasteWnd::OnBegindrag(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	NM_LISTVIEW* pLV = (NM_LISTVIEW*)pNMHDR;
 	CProcessPaste paste;
-	paste.m_pastedFromGroup = (theApp.m_GroupID > 0);
+	paste.m_pastedFromGroup = OrderGroupId() >= 0;
 
 	if (CONTROL_PRESSED)
 	{
@@ -5841,7 +5609,7 @@ void CQPasteWnd::GetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
 						cs += _T("<group>");
 					}
 
-					if (theApp.m_GroupID > 0)
+					if (OrderGroupId() >= 0)
 					{
 						if (m_listItems[pItem->iItem].m_stickyClipGroupOrder != INVALID_STICKY)
 						{
@@ -6143,9 +5911,9 @@ void CQPasteWnd::OnGetToolTipText(NMHDR* pNMHDR, LRESULT* pResult)
 				}
 			}
 
-			if (theApp.m_GroupID > 0)
+			if (OrderGroupId() >= 0)
 			{
-				int sticky = q.getIntField(_T("stickyClipGroupOrder"));
+				double sticky = q.getFloatField(_T("stickyClipGroupOrder"));
 				if (sticky != INVALID_STICKY)
 				{
 					clipData += "\r\n";
@@ -6154,7 +5922,7 @@ void CQPasteWnd::OnGetToolTipText(NMHDR* pNMHDR, LRESULT* pResult)
 			}
 			else
 			{
-				int sticky = q.getIntField(_T("stickyClipOrder"));
+				double sticky = q.getFloatField(_T("stickyClipOrder"));
 				if (sticky != INVALID_STICKY)
 				{
 					clipData += "\r\n";
@@ -6618,6 +6386,9 @@ void CQPasteWnd::OnUpdateMenuNewclip(CCmdUI* pCmdUI)
 
 LRESULT CQPasteWnd::OnSetListCount(WPARAM wParam, LPARAM lParam)
 {
+	if (static_cast<unsigned int>(lParam) != m_listGeneration)
+		return FALSE;
+	m_countReady = true;
 	m_noSearchResults = false;
 
 	int x = m_lstHeader.GetScrollPos(SB_HORZ);
@@ -6642,7 +6413,13 @@ LRESULT CQPasteWnd::OnSetListCount(WPARAM wParam, LPARAM lParam)
 		}
 	}
 
-	SelectFocusID();
+	if (m_restoreSelection.GetSize() > 0)
+	{
+		SelectIds(m_restoreSelection);
+		m_restoreSelection.RemoveAll();
+	}
+	else
+		SelectFocusID();
 	UpdateStatus(false);
 
 	MoveControls();
@@ -6708,7 +6485,7 @@ void CQPasteWnd::SelectFocusID()
 	std::vector<CMainTable>::iterator iter = m_listItems.begin();
 	while (iter != m_listItems.end())
 	{
-		if (iter->m_lID == theApp.m_FocusID)
+		if (iter->m_lID > 0 && iter->m_lID == theApp.m_FocusID)
 		{
 			m_lstHeader.SetListPos(index);
 			selectedItem = true;
@@ -6799,10 +6576,10 @@ void CQPasteWnd::FillMainTable(CMainTable& table, CppSQLite3Query& q)
 	table.m_bHasShortCut = q.getIntField(_T("lShortCut")) > 0;
 	table.m_bIsGroup = q.getIntField(_T("bIsGroup")) > 0;
 	table.m_QuickPaste = q.fieldValue(_T("QuickPasteText"));
-	table.m_clipOrder = q.getFloatField(_T("clipOrder"));
-	table.m_clipGroupOrder = q.getFloatField(_T("clipGroupOrder"));
-	table.m_stickyClipOrder = q.getFloatField(_T("stickyClipOrder"));
-	table.m_stickyClipGroupOrder = q.getFloatField(_T("stickyClipGroupOrder"));
+	table.m_clipOrder = q.getFloatField(_T("clipOrder"), ListQuery::NullOrder);
+	table.m_clipGroupOrder = q.getFloatField(_T("clipGroupOrder"), ListQuery::NullOrder);
+	table.m_stickyClipOrder = q.getFloatField(_T("stickyClipOrder"), ListQuery::NullOrder);
+	table.m_stickyClipGroupOrder = q.getFloatField(_T("stickyClipGroupOrder"), ListQuery::NullOrder);
 	table.m_dateCopied = q.getInt64Field(_T("lDate"));
 	table.m_datePasted = q.getInt64Field(_T("lastPasteDate"));
 }
@@ -7180,6 +6957,7 @@ void CQPasteWnd::OnUpdateMenuSavecurrentclipboard(CCmdUI* pCmdUI)
 
 bool CQPasteWnd::SyncClipDataToArrayData(CClip& clip)
 {
+	ATL::CCritSecLock lock(m_CritSection.m_sect);
 	int row = 0;
 	bool found = false;
 	std::vector<CMainTable>::iterator iter = m_listItems.begin();
@@ -7205,6 +6983,8 @@ bool CQPasteWnd::SyncClipDataToArrayData(CClip& clip)
 
 bool CQPasteWnd::SelectIds(ARRAY& ids)
 {
+	ATL::CCritSecLock lock(m_CritSection.m_sect);
+	m_lstHeader.RemoveAllSelection();
 	int row = 0;
 	bool found = false;
 	std::vector<CMainTable>::iterator iter = m_listItems.begin();
@@ -7214,7 +6994,7 @@ bool CQPasteWnd::SelectIds(ARRAY& ids)
 
 	while (iter != m_listItems.end())
 	{
-		if (ids.Find(iter->m_lID))
+		if (iter->m_lID > 0 && ids.Find(iter->m_lID))
 		{
 			if (found == false)
 			{
@@ -7303,137 +7083,32 @@ void CQPasteWnd::OnMenuGoToEntry()
 		return;
 	}
 
-	long targetID = IDs[0];
-
-	int targetSticky = 0;
-	int targetIsGroup = 0;
-	int targetClipOrder = 0;
-	long targetParent = -1;
-	bool gotKey = false;
+	const int targetID = IDs[0];
+	const auto view = ListQuery::BaseViewSql(m_bShowStarredClips, theApp.m_GroupID,
+		CGetSetOptions::m_bShowAllClipsInMainList != FALSE, CGetSetOptions::GetShowGroupsInMainList() != FALSE);
+	const auto filter = ListQuery::ApplyTypeFilter(view.filter, m_typeFilter);
 	try
 	{
-		CppSQLite3Query q = theApp.m_db.execQueryEx(
-			_T("SELECT stickyClipOrder, bIsGroup, clipOrder, lParentID FROM Main WHERE lID = %d"),
-			targetID);
-		if (!q.eof())
-		{
-			targetSticky = q.getIntField(_T("stickyClipOrder"));
-			targetIsGroup = q.getIntField(_T("bIsGroup"));
-			targetClipOrder = q.getIntField(_T("clipOrder"));
-			targetParent = q.getIntField(_T("lParentID"));
-			gotKey = true;
-		}
+		const auto sql = L"SELECT 1 FROM Main WHERE lID = " + std::to_wstring(targetID) + L" AND (" + filter + L")";
+		auto target = theApp.m_db.execQuery(sql.c_str());
+		// 目标不在清空搜索后的视图内时，保留搜索结果和当前选择。
+		if (target.eof())
+			return;
 	}
 	catch (CppSQLite3Exception&)
-	{
-	}
-
-	if (!gotKey)
 	{
 		return;
 	}
 
-	CString filter;
-	if (CGetSetOptions::m_bShowAllClipsInMainList)
-	{
-		if (CGetSetOptions::GetShowGroupsInMainList())
-			filter = _T("((Main.bIsGroup = 1 AND Main.lParentID = -1) OR Main.bIsGroup = 0)");
-		else
-			filter = _T("(Main.bIsGroup = 0)");
-	}
-	else
-	{
-		filter = _T("((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))");
-	}
-
-	int targetIndex = -1;
-	try
-	{
-		// Ordered ROW_NUMBER lookup over the same filter/sort the list uses;
-		// returns the same 0-based position as the COUNT-before-keys shape
-		// when the sort key is unique for the target. No row back means the
-		// target is excluded by the filter -- keep the old COUNT value so the
-		// scroll position is unchanged in that case too.
-		CString rankSql(ListQuery::BuildGoToRankSql(std::wstring(filter), targetID).c_str());
-		CppSQLite3Query rankQ = theApp.m_db.execQuery(rankSql);
-		if (rankQ.eof() == false)
-		{
-			targetIndex = rankQ.getIntField(0);
-		}
-		else
-		{
-			CString countSql;
-			countSql.Format(
-				_T("SELECT COUNT(*) FROM Main WHERE %s AND (")
-				_T("(stickyClipOrder > %d) OR ")
-				_T("(stickyClipOrder = %d AND bIsGroup < %d) OR ")
-				_T("(stickyClipOrder = %d AND bIsGroup = %d AND clipOrder > %d))"),
-				(LPCTSTR)filter,
-				targetSticky,
-				targetSticky, targetIsGroup,
-				targetSticky, targetIsGroup, targetClipOrder);
-
-			targetIndex = theApp.m_db.execScalar(countSql);
-		}
-	}
-	catch (CppSQLite3Exception&)
-	{
-		targetIndex = -1;
-	}
-
 	theApp.m_FocusID = targetID;
-
-	if (theApp.m_GroupID >= 0 && targetParent != theApp.m_GroupID)
-	{
-		theApp.EnterGroupID(-1);
-	}
 
 	m_bHandleSearchTextChange = false;
 	m_search.SetWindowText(_T(""));
 	m_bHandleSearchTextChange = true;
 
-	FillList(_T(""));
-
-	// The list loader thread reports completion via PostMessage(NM_SET_LIST_COUNT),
-	// so we must pump messages while waiting or that handler never runs.
-	DWORD waitStart = GetTickCount();
-	while (WaitForSingleObject(m_thread.m_SearchingEvent, 0) == WAIT_TIMEOUT)
-	{
-		MSG msg;
-		while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
-		{
-			TranslateMessage(&msg);
-			DispatchMessage(&msg);
-		}
-		if (GetTickCount() - waitStart > 5000)
-			break;
-		Sleep(10);
-	}
-
-	MSG msg;
-	while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
-	{
-		TranslateMessage(&msg);
-		DispatchMessage(&msg);
-	}
-
-	int totalRows = m_lstHeader.GetItemCount();
-
-	if (targetIndex < 0 || targetIndex >= totalRows)
-	{
-		MoveControls();
-		SelectFocusID();
-		m_lstHeader.SetFocus();
-		return;
-	}
-
-	MoveControls();
-
-	m_lstHeader.EnsureVisible(targetIndex, FALSE);
-	m_lstHeader.SetListPos(targetIndex);
+	IDs.SetSize(1);
+	FillList(_T(""), &IDs);
 	m_lstHeader.SetFocus();
-
-	Log(StrF(_T("GoToEntry: scrolled to index %d of %d"), targetIndex, totalRows));
 }
 
 void CQPasteWnd::OnUpdateMenuGoToEntry(CCmdUI* pCmdUI)

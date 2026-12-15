@@ -21,6 +21,7 @@
 #include "FluentDialog.h"
 #include "DeleteClipData.h"
 #include "DatabaseUtilities.h"
+#include "ListQueryBuilder.h"
 
 #ifdef _DEBUG
     #define new DEBUG_NEW
@@ -619,55 +620,15 @@ void CMainFrame::DoFirstTenPositionsPaste(int nPos)
 {
     try
 	{
-		CString csSort = _T("");
-		CString strFilter = _T("");
-		bool pastedFromGroup = false;
-
-		if (theApp.m_GroupID < 0 ||
-			CGetSetOptions::GetUseUISelectedGroupForLastTenCopies() == FALSE)
-		{
-			//do not change this this directly relates to the views in the Main table
-			csSort = "Main.bIsGroup ASC, "
-				"Main.stickyClipOrder DESC, "
-				"Main.clipOrder DESC";
-
-			if (CGetSetOptions::m_bShowAllClipsInMainList)
-			{
-				if (CGetSetOptions::GetShowGroupsInMainList())
-				{
-					//found to be slower on large databases
-					strFilter = "((Main.bIsGroup = 1 AND Main.lParentID = -1) OR Main.bIsGroup = 0)";
-				}
-				else
-				{
-					strFilter = "(Main.bIsGroup = 0)";
-				}
-			}
-			else
-			{
-				strFilter = "((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))";
-			}
-		}
-		else
-		{
-			pastedFromGroup = true;
-
-			//do not change this this directly relates to the views in the Main table
-			csSort = "Main.bIsGroup ASC, "
-				"Main.stickyClipGroupOrder DESC, "
-				"Main.clipGroupOrder DESC";
-			
-			if (theApp.m_GroupID >= 0)
-			{
-				strFilter.Format(_T("Main.lParentID = %d"), theApp.m_GroupID);
-			}
-		}
-
-		CString query = StrF(_T("SELECT lID, bIsGroup FROM Main WHERE %s ORDER BY %s LIMIT 1 OFFSET %d"), strFilter, csSort, nPos);
+		const bool pastedFromGroup = theApp.m_GroupID >= 0 && CGetSetOptions::GetUseUISelectedGroupForLastTenCopies();
+		const auto view = ListQuery::BaseViewSql(false, pastedFromGroup ? theApp.m_GroupID : -1,
+			CGetSetOptions::m_bShowAllClipsInMainList != FALSE, CGetSetOptions::GetShowGroupsInMainList() != FALSE);
+		CString query = StrF(_T("SELECT lID FROM Main WHERE %s ORDER BY %s LIMIT 1 OFFSET %d"),
+			view.filter.c_str(), view.sort.c_str(), nPos);
 
 		Log(StrF(_T("Doing Last Ten Paste, Index: %d Query: %s"), nPos, query));
 
-		CppSQLite3Query q = theApp.m_db.execQueryEx(query);
+		CppSQLite3Query q = theApp.m_db.execQuery(query);
 
         if(q.eof() == false)
         {

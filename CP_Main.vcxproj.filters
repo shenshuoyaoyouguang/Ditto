@@ -559,6 +559,9 @@
     <ClInclude Include="src\Clip.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="src\ClipDuplicate.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="src\Clip_ImportExport.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -608,6 +611,9 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\DeleteClipData.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\DeleteClipDataSort.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\DialogResizer.h">

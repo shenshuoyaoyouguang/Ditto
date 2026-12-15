@@ -1,22 +1,12 @@
 #pragma once
 
-// Pure SQL/filter assembly extracted from CQPasteWnd::FillList and its
-// TypeFilterSql helper (src/QPasteWnd.cpp:1516-1759). No MFC/CString/
-// windows.h dependencies: only std::wstring, so tests/
-// test_list_query_builder.cpp can compile this header outside the main
-// project -- the same seam pattern as src/ThemeColorMath.h.
-//
-// EXTRACTION ONLY. Every string literal below is copied character-identical
-// from the shipped code (including lowercase "where"/"order by" and the
-// double spaces the CString::Format "%s" substitutions leave when
-// IsDistinct/dataJoin are empty). Later tasks will rewrite FillList to call
-// these helpers; until then the call sites are untouched and these
-// functions must NOT change any query shape (the T1 baseline proves the
-// main COUNT/page are index SEEKs while LIKE '%x%' is a SCAN, so even a
-// whitespace change would invalidate the pinned plans).
+// 列表、定位、快捷键和手动移动共用的查询与比较规则，可脱离 MFC 测试。
 
 #include <string>
 #include <vector>
+#include <cmath>
+#include <limits>
+#include <optional>
 
 namespace ListQuery {
 
@@ -63,21 +53,53 @@ inline std::wstring StarredFilterSql()
 	return L"Main.bIsGroup = 0 AND Main.lDontAutoDelete > 0";
 }
 
-// QPasteWnd.cpp:1560-1563 (starred + top-level sort). WHY this exact key
-// order: it matches the Main_TopLevel covering index
-// (stickyClipOrder DESC, bIsGroup ASC, clipOrder DESC) so the paged SELECT
-// seeks instead of sorting.
-inline std::wstring MainSortSql()
+// lID 是最后的唯一键。向上查相邻项时要反转全部四个键。
+inline std::wstring SortSql(bool grouped, bool reverse = false)
 {
-	return L"Main.stickyClipOrder DESC, Main.bIsGroup ASC, Main.clipOrder DESC";
+	const std::wstring sticky = grouped ? L"Main.stickyClipGroupOrder" : L"Main.stickyClipOrder";
+	const std::wstring order = grouped ? L"Main.clipGroupOrder" : L"Main.clipOrder";
+	return reverse ? sticky + L" ASC, Main.bIsGroup DESC, " + order + L" ASC, Main.lID DESC"
+		: sticky + L" DESC, Main.bIsGroup ASC, " + order + L" DESC, Main.lID ASC";
 }
 
-// QPasteWnd.cpp:1595-1597 (group-view sort). WHY the group key order: it
-// matches Main_InGroup2 (lParentId, stickyClipGroupOrder DESC, bIsGroup,
-// clipGroupOrder DESC).
+inline std::wstring MainSortSql()
+{
+	return SortSql(false);
+}
+
 inline std::wstring GroupSortSql()
 {
-	return L"Main.stickyClipGroupOrder DESC, Main.bIsGroup ASC, Main.clipGroupOrder DESC";
+	return SortSql(true);
+}
+
+// 降序时 SQL NULL 排在所有数值之后，包括负数。这个值仅供列表缓存使用。
+inline constexpr double NullOrder = -std::numeric_limits<double>::infinity();
+
+template<class Row>
+bool CanSortCache(const std::vector<Row>& rows, int total)
+{
+	if (rows.size() != static_cast<size_t>(total))
+		return false;
+	for (const auto& row : rows)
+		if (row.m_lID < 0)
+			return false;
+	return true;
+}
+
+template<class Row>
+bool RowBefore(const Row& a, const Row& b, bool grouped)
+{
+	const auto stickyA = grouped ? a.m_stickyClipGroupOrder : a.m_stickyClipOrder;
+	const auto stickyB = grouped ? b.m_stickyClipGroupOrder : b.m_stickyClipOrder;
+	if (stickyA != stickyB)
+		return stickyA > stickyB;
+	if (a.m_bIsGroup != b.m_bIsGroup)
+		return a.m_bIsGroup < b.m_bIsGroup;
+	const auto orderA = grouped ? a.m_clipGroupOrder : a.m_clipOrder;
+	const auto orderB = grouped ? b.m_clipGroupOrder : b.m_clipOrder;
+	if (orderA != orderB)
+		return orderA > orderB;
+	return a.m_lID < b.m_lID;
 }
 
 // QPasteWnd.cpp:1574-1589. Top-level (m_GroupID < 0) filter. WHY three
@@ -429,15 +451,17 @@ inline std::wstring BuildCountSql(const std::wstring& distinct, const std::wstri
 
 // QPasteWnd.cpp:1756-1759. The 13-column paged SELECT handed to the worker
 // thread (which appends LIMIT/OFFSET in QPasteWndThread.cpp:126-128).
+inline const std::wstring PageColumns =
+	L"Main.lID, Main.mText, Main.lParentID, Main.lDontAutoDelete, "
+	L"Main.lShortCut, Main.bIsGroup, Main.QuickPasteText, Main.clipOrder, Main.clipGroupOrder, "
+	L"Main.stickyClipOrder, Main.stickyClipGroupOrder, Main.lDate, Main.lastPasteDate";
+
 inline std::wstring BuildPageSql(const std::wstring& distinct,
 	const std::wstring& dataJoin,
 	const std::wstring& filter,
 	const std::wstring& sort)
 {
-	return L"SELECT " + distinct +
-		L" Main.lID, Main.mText, Main.lParentID, Main.lDontAutoDelete, "
-		L"Main.lShortCut, Main.bIsGroup, Main.QuickPasteText, Main.clipOrder, Main.clipGroupOrder, "
-		L"Main.stickyClipOrder, Main.stickyClipGroupOrder, Main.lDate, Main.lastPasteDate FROM Main " +
+	return L"SELECT " + distinct + L" " + PageColumns + L" FROM Main " +
 		dataJoin + L" where " + filter + L" order by " + sort;
 }
 
@@ -477,23 +501,84 @@ inline std::wstring BuildDataBatchSql(const std::vector<int>& ids)
 		JoinIdList(ids) + L") ORDER BY lParentID, Data.lID desc";
 }
 
-// GoToEntry rank (CQPasteWnd::OnMenuGoToEntry, src/QPasteWnd.cpp:7160).
-// RANK() (not ROW_NUMBER()) so tied sort keys share one index, exactly
-// like the old COUNT(*)-of-strictly-before fallback query: RANK - 1 equals
-// that COUNT for every row, ties included. Ties are real -- the sort key
-// (stickyClipOrder, bIsGroup, clipOrder) can repeat (e.g. migrated clips
-// sharing clipOrder) -- so ROW_NUMBER()'s distinct positions would scroll
-// to the wrong row after a tie. Verified by a full old-vs-new sweep on
-// the baseline DB copy, including a synthetic full-key tie pair.
-// The ORDER BY reuses MainSortSql() so the window key can never drift from
-// the list sort. Returns no row when the target is excluded by the filter;
-// the caller then falls back to the COUNT shape, preserving the old scroll
-// position in that case too.
-inline std::wstring BuildGoToRankSql(const std::wstring& filter, int targetId)
+// 排名后再筛选，跨页时同时取回目标数据，避免选中尚未加载的占位行。
+inline std::wstring BuildSelectionSql(const std::wstring& filter, const std::vector<int>& ids, const std::wstring& sort)
 {
-	return L"SELECT rank FROM (SELECT Main.lID, RANK() OVER (ORDER BY " +
-		MainSortSql() + L") - 1 AS rank FROM Main where " + filter +
-		L") WHERE lID = " + std::to_wstring(targetId);
+	return L"SELECT ranked.rank, " + PageColumns + L" FROM (SELECT Main.lID, ROW_NUMBER() OVER (ORDER BY " +
+		sort + L") - 1 AS rank FROM Main where " + filter +
+		L") AS ranked JOIN Main ON Main.lID = ranked.lID WHERE ranked.lID IN (" + JoinIdList(ids) +
+		L") ORDER BY ranked.rank";
+}
+
+inline std::wstring OrderColumn(bool grouped, bool sticky)
+{
+	if (sticky)
+		return grouped ? L"stickyClipGroupOrder" : L"stickyClipOrder";
+	return grouped ? L"clipGroupOrder" : L"clipOrder";
+}
+
+enum class Move { Skip, Update, Renumber };
+
+inline Move PlanMove(int neighbor, int previousId, double nearest, std::optional<double> next,
+	bool up, bool sticky, double& result)
+{
+	// 连续选区已到边界时，不能越过前一个选中项。
+	if (neighbor == previousId)
+		return Move::Skip;
+	result = next ? nearest + (*next - nearest) / 2 : nearest + (up ? 1 : -1);
+	if (!std::isfinite(result) || (sticky && (result <= -2147483647 || result == 0)))
+		return Move::Renumber;
+	if (up ? result <= nearest : result >= nearest)
+		return Move::Renumber;
+	if (next && (up ? result >= *next : result <= *next))
+		return Move::Renumber;
+	return Move::Update;
+}
+
+// 普通条目不能越过分组边界，置顶条目按置顶序优先，允许与置顶分组互换。
+inline std::wstring MoveScope(bool grouped, bool sticky, int id)
+{
+	const auto column = OrderColumn(grouped, true);
+	if (sticky)
+		return column + L" <> -2147483647";
+	return column + L" = -2147483647 AND bIsGroup = (SELECT bIsGroup FROM Main WHERE lID = " +
+		std::to_wstring(id) + L")";
+}
+
+inline std::wstring MoveEdgeSql(const std::wstring& filter, int id, bool grouped, bool sticky, bool top)
+{
+	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + filter +
+		L") AND " + MoveScope(grouped, sticky, id) + L" ORDER BY " + SortSql(grouped, !top) + L" LIMIT 1";
+}
+
+inline std::wstring MoveNeighborsSql(const std::wstring& filter, int id, bool grouped, bool sticky, bool up)
+{
+	// 旧分组可能没有普通顺序值。显式比较 IS NOT NULL 以匹配 SQLite 降序的 NULL 位置。
+	const auto order = OrderColumn(grouped, false);
+	const auto keys = OrderColumn(grouped, true) + L", -bIsGroup, " + order +
+		L" IS NOT NULL, IFNULL(" + order + L", 0), -lID";
+	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + filter +
+		L") AND " + MoveScope(grouped, sticky, id) + L" AND (" + keys + (up ? L") > " : L") < ") +
+		L"(SELECT " + keys + L" FROM Main WHERE lID = " + std::to_wstring(id) +
+		L") ORDER BY " + SortSql(grouped, up) + L" LIMIT 2";
+}
+
+// 只有并列或浮点间隙耗尽时才重排。先固定原顺序，再把目标放在邻项紧前或紧后。
+inline std::wstring RenumberMoveSql(int groupId, bool sticky, int id, int neighbor, bool up)
+{
+	const bool grouped = groupId >= 0;
+	const auto column = OrderColumn(grouped, sticky);
+	// 普通序也用于自动清理。包括已置顶记录，保留它们取消置顶后的相对位置。
+	const auto scope = (grouped ? GroupFilterSql(groupId) + L" AND " : L"") +
+		(sticky ? MoveScope(grouped, true, id) : L"bIsGroup = (SELECT bIsGroup FROM Main WHERE lID = " + std::to_wstring(id) + L")");
+	const auto sort = sticky ? SortSql(grouped, true) : column + L" ASC, lID DESC";
+	return L"WITH ranked AS MATERIALIZED (SELECT lID, ROW_NUMBER() OVER (ORDER BY " +
+		sort + L") AS pos FROM Main WHERE " + scope + L") "
+		L"UPDATE Main SET " + column + L" = CASE WHEN Main.lID = " + std::to_wstring(id) +
+		L" THEN (SELECT pos FROM ranked WHERE lID = " + std::to_wstring(neighbor) +
+		(up ? L") + 0.5" : L") - 0.5") + L" ELSE ranked.pos END FROM ranked "
+		L"WHERE Main.lID = ranked.lID AND EXISTS (SELECT 1 FROM ranked WHERE lID = " +
+		std::to_wstring(neighbor) + L")";
 }
 
 } // namespace ListQuery
