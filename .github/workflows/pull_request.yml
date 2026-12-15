@@ -94,11 +94,8 @@ jobs:
           New-Item -ItemType Directory -Force test_parity_out | Out-Null
           .\test_xml_parity.exe Debug\Language Debug\Themes test_parity_out
 
-      - name: Build removed feature regression tests
-        run: cl /nologo /std:c++17 /W4 /EHsc tests\test_removed_features.cpp /Fe:test_removed_features.exe
-
-      - name: Run removed feature regression tests
-        run: .\test_removed_features.exe
+      - name: Check persisted action IDs
+        run: cl /nologo /std:c++17 /W4 /EHsc /c tests\test_action_enum_ids.cpp /Fo:test_action_enum_ids.obj
 
   build:
     runs-on: windows-2025

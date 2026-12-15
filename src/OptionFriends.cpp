@@ -33,10 +33,6 @@ COptionFriends::COptionFriends() : CFluentPropertyPage(COptionFriends::IDD)
 	//}}AFX_DATA_INIT
 }
 
-COptionFriends::~COptionFriends()
-{
-}
-
 void COptionFriends::DoDataExchange(CDataExchange* pDX)
 {
 	CFluentPropertyPage::DoDataExchange(pDX);
@@ -67,8 +63,6 @@ BOOL COptionFriends::OnInitDialog()
 {
 	CFluentPropertyPage::OnInitDialog();
 
-	m_pParent = (COptionsSheet *)GetParent();
-	
 	m_List.SetExtendedStyle(LVS_EX_FULLROWSELECT);
 	InitListCtrlCols();
 
