@@ -42,7 +42,7 @@
 - Modify: `.github/workflows/pull_request.yml`
 
 **Interfaces:**
-- Produces: `ditto::fonts::FindFontSet(const std::vector<FontKey>& keys, UINT dpi, const std::wstring& family)` 返回匹配 DPI/字体家族的槽位索引，不存在时返回 -1。字体句柄按 DPI 与家族永久缓存，切换后仍保留旧句柄。
+- `ditto::fonts::FontCache::Get` 以 DPI 和实际字体家族定位稳定的字体组。各窗口显式传入 DPI，控件持有的旧句柄保持有效。
 
 - [ ] **Step 1: 写测试**：96 DPI/Segoe UI 和 144 DPI/Segoe UI 分别不相同；再次查询前者命中原槽位；相同 DPI 的不同字体家族不共用槽位。
 - [ ] **Step 2: 验证 RED**：按测试文件注释的 `cl /nologo /std:c++17 /W4 /EHsc /I src` 命令运行，因策略接口缺失/不支持而失败。
@@ -95,12 +95,14 @@
 - Modify: `src/FluentOptionPaint.h`
 - Modify: `src/FluentDialog.cpp`
 - Modify: `src/FluentDialog.h`
-- Modify: `src/CP_Main.vcxproj`
-- Modify: `src/CP_Main.vcxproj.filters`
+- Modify: `CP_Main.vcxproj`
+- Modify: `CP_Main.vcxproj.filters`
+- Modify: `CP_Main.rc`
+- Create: `src/FluentOptionKind.cpp`
 - Modify: `.github/workflows/pull_request.yml`
 
 **Interfaces:**
-- Produces: `FluentOptionSubclass::Install(HWND parent)`，安裝子控件 subclass，按 `FluentOptionKind::Classify(const wchar_t* className, DWORD style)` 将 checkbox/radio/combo/button 的 WM_PAINT/WINDOW messages 导向现有 FluentOptionPaint，同时保留默认按钮命令语义和 DDX 所有权。分类策略是 MFC-free seam。
+- `FluentOptionSubclass::Install(HWND parent)` 按 `FluentOptionKind::Classify` 的结果安装绘制回调。标准控件仍保留 DDX 绑定和原有输入处理，已有自绘按钮沿用原绘制路径。独立测试链接 `FluentOptionKind.cpp` 和 `FluentOptionSubclass.cpp`。
 
 - [ ] **Step 1: 写测试**：`test_fluent_option_kind` 覆盖 push button / checkbox / auto checkbox / radio / combo / unsupported class 与 style。
 - [ ] **Step 2: 验证 RED**：独立测试因分类接口缺失而失败。

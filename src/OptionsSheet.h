@@ -36,6 +36,7 @@ public:
 public:
 
 	BOOL m_themeChanged;
+	bool m_themePreviewed = false;
 
 // Overrides
 	// ClassWizard generated virtual function overrides

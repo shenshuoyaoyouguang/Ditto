@@ -97,6 +97,7 @@ public:
     bool CloseAllOpenDialogs();
 	void DoTextOnlyPaste();
 	void RefreshShowInTaskBar();
+	void RefreshOpenWindowsTheme();
 
     void ShowEditWnd(CClipIDs &Ids);
     CEditFrameWnd* m_pEditFrameWnd;

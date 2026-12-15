@@ -33,6 +33,7 @@ protected:
 public:
 	CMFCPropertyGridCtrl m_propertyGrid;
 	virtual BOOL OnInitDialog();
+	void RefreshThemeColors() override;
 	afx_msg void OnBnClickedOk();
 	afx_msg void OnSize(UINT nType, int cx, int cy);
 	afx_msg void OnBnClickedBtCompactAndRepair();

@@ -572,6 +572,12 @@
     <ClCompile Include="src\DwmTheme.cpp" />
     <ClCompile Include="src\FluentButton.cpp" />
     <ClCompile Include="src\FluentOptionPaint.cpp" />
+    <ClCompile Include="src\FluentOptionKind.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\FluentOptionSubclass.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="src\FluentDialog.cpp" />
     <ClCompile Include="src\Fonts.cpp" />
     <ClCompile Include="src\DrawHTML.C">
@@ -828,6 +834,9 @@
     <ClInclude Include="src\FluentButton.h" />
     <ClInclude Include="src\FluentDialog.h" />
     <ClInclude Include="src\FluentOptionPaint.h" />
+    <ClInclude Include="src\FluentOptionKind.h" />
+    <ClInclude Include="src\FluentOptionSubclass.h" />
+    <ClInclude Include="src\FontCachePolicy.h" />
     <ClInclude Include="src\FluentProgressBar.h" />
     <ClInclude Include="src\Fonts.h" />
     <ClInclude Include="src\DrawHTML.h" />
@@ -872,6 +881,7 @@
     <ClInclude Include="src\ModernScrollBar.h" />
     <ClInclude Include="src\MoveToGroupDlg.h" />
     <ClInclude Include="src\Sidebar.h" />
+    <ClInclude Include="src\SidebarKeyboard.h" />
     <ClInclude Include="src\MultiLanguage.h" />
     <ClInclude Include="src\MyDropTarget.h" />
     <ClInclude Include="src\NoDbFrameWnd.h" />
@@ -952,6 +962,7 @@
     <ClInclude Include="src\Theme.h" />
     <ClInclude Include="src\ThemeColorMath.h" />
     <ClInclude Include="src\ThemeTokens.h" />
+    <ClInclude Include="src\ThemeRefreshPolicy.h" />
     <ClInclude Include="src\ListLayoutMath.h" />
     <ClInclude Include="src\ToolTipEx.h" />
     <ClInclude Include="src\TrayWnd.h" />

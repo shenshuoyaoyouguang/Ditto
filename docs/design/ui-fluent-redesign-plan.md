@@ -278,14 +278,13 @@ namespace DwmTheme {
 ```
 class AppFonts {
   static AppFonts& Inst();
-  void Init(int dpi);                        // 启动/WM_DPICHANGED 时重建
-  CFont* Get(FontToken t);                   // Caption12/Body14/BodyStrong14/Subtitle16/Title20
-  const LOGFONT& BaseFont() const;
-  void ApplyToChildren(CWnd* pWnd);          // EnumChildWindows + WM_SETFONT（含重绘）
-  CString ResolvedFamily() const;            // 实测选定的家族名，供主题 XML "auto" 回显
+  CFont* Get(FontToken t, UINT dpi);
+  static void ApplyToChildren(CWnd* window, UINT dpi);
+  const CString& ResolvedFamily();
 };
 ```
 
+- 每个 UI 线程按窗口 DPI 和实际字体家族缓存字体。切换屏幕或主题时，旧窗口持有的字体句柄仍然有效，控件重绘使用自己通过 `WM_GETFONT` 取得的字体。
 - **家族回退链（启动实测）**：`Segoe UI Variable` → `Segoe UI` → `Microsoft YaHei UI`。判定方式：对候选字体 `GetGlyphIndices` 测 `U+4E2D`（中）、`U+00E9`（拉丁扩展）均有字形且 `GDI_ERROR` 不存在则选定；`Segoe UI Variable` 仅 Win11 存在，探测失败自然落到 Segoe UI。
 - 字号 ramp（96dpi）：Caption 12 / Body 14 / Body Strong 14（FW_SEMIBOLD）/ Subtitle 16 / Title 20，全部 `CDPI::Scale` 后 `CreateFont`（负高度）。
 - `Font_Family` token 值为 `auto` 时走回退链，主题可显式指定家族名（老用户锁定字体的口子）。
@@ -300,11 +299,11 @@ class AppFonts {
 ```
 class CFluentDialog : public CDialog {
   //OnInitDialog 尾部调用链条：
-  // 1) AppFonts::ApplyToChildren(this) —— 字体统一，DLU 布局随字体度量自然放松
-  // 2) ApplyThemeBackground() —— OnEraseBkgnd 刷 Surface.Base；OnCtlColor 返回主题刷子：
+  // 1) DDX 完成后安装 FluentOptionSubclass，保留原控件的数据与通知
+  // 2) RefreshThemeColors() 更新画刷、原生控件颜色和当前窗口的字体
   //    静态文本→Text.Primary、禁用控件→Control.DisabledBG/Text.Disabled、只读 Edit→Surface.Elevated
   // 3) AttachResizer() —— 子类可选挂 CDialogResizer（默认开：OK/Cancel 锚右下，列表/树 SizeWidth|SizeHeight）
-  // 4) WM_DPICHANGED → 按比例缩放全部子控件矩形 + AppFonts::Init(dpi) 重建 + ApplyToChildren
+  // 4) WM_DPICHANGED 后按本窗口 DPI 更新字体，属性页也响应 WM_DPICHANGED_AFTERPARENT
 };
 class CFluentPropertyPage : public CPropertyPage { /* 同上四件 */ };
 ```
@@ -331,7 +330,7 @@ class CFluentButton : public CButton {   // BS_OWNERDRAW
 
 ### 4.5 列表双缓冲与绘制管线
 
-- `CQListCtrl::OnEraseBkgnd` 改 `CMemDCEx` 缓存整幅背景；NM_CUSTOMDRAW 的行绘制不变（item 级裁剪继续生效）；
+- `CQListCtrl` 已开启 `LVS_EX_DOUBLEBUFFER`，行绘制继续使用 `NM_CUSTOMDRAW`。
 - 缩略图缓存：沿用当前实现，由后台线程按目标尺寸预缩放缩略图并缓存；paint 路径只消费已准备好的缩放结果，不在每次绘制时重采样，也不再规划额外的 LRU/CDC 缓存层；
 - 搜索命中高亮继续走 `DrawHTML`（`QListCtrl.cpp:596-604` 现链路），高亮色改取 `Accent.Text` token。
 
@@ -483,7 +482,7 @@ Load(themeName):
 ### 7.2 键盘与对比度
 
 - 现有键盘模型全保留：0-9 快捷粘贴、Ctrl+`/Enter/Esc、列表方向键、搜索即打即搜；
-- 新增焦点呈现：所有自绘可交互元素（胶囊/chip/侧栏项/按钮）keyboard focus 时绘 2px FocusRing（Accent.Default）；Tab 序在侧栏引入后补齐（侧栏 → chips → 列表）；
+- 侧栏与 chips 互斥显示，Tab 进入当前可见的筛选控件。侧栏用方向键循环切换，Home/End 跳至首尾，Enter/空格确认当前项。焦点框使用 `Accent.Default`，组合快捷键继续由主窗口处理。
 - 对比度底线：Text.Primary/Base ≥ 7:1、Text.Secondary/Base ≥ 4.5:1、Accent.Text 在 Base 上 ≥ 4.5:1（3.3 派生时自动校验）；3.1 默认值已按此核对（Light: #1A1A1A/#F3F3F3 = 15.9:1，#616161/#F3F3F3 = 5.4:1，#005FB8/#F3F3F3 = 5.6:1；Dark: #FFFFFF/#202020 = 17.1:1，#C8C8C8/#202020 = 10.9:1，#4CC2FF/#202020 = 9.7:1）；
 - 不做高对比度主题（`WM_THEMECHANGED`/HC 主题）——现状也不支持，不新增范围。
 
@@ -493,7 +492,7 @@ Load(themeName):
 
 > 每阶段 = 一个 PR（分支 `feature/fluent-p<N>-*`），CI（`.github/workflows/pull_request.yml`，Release x64 MSBuild）绿后合并。**本机无 MFC 构建环境，构建验证走 GitHub Actions**；GUI 走查由用户手工执行（本机运行 Release64 产物）。
 
-> **2026-12-16 回归修复状态**：本轮 DPI 字体缓存、主题刷新、侧栏键盘操作、Fluent option kind 与对比度审计相关变更仍处于独立任务待整合状态；纯 C++ 回归测试需在整合后统一接入 PR workflow。Windows/MFC 构建及下述 GUI 矩阵仍待验收，本记录不代表这些任务已完成或已通过 Windows GUI 验收。
+> **2026-12-16 回归修复** 已接入按窗口 DPI 取字体、打开窗口主题刷新、侧栏键盘操作、原生控件绘制和 7:1 主文本审计。审计只报告问题，保留用户配色。PR 工作流运行对应回归测试。Windows/MFC 构建及下述 GUI 矩阵仍待验收。
 
 ### P0 设计系统落地（纯新增，零行为变更）
 
@@ -503,7 +502,7 @@ Load(themeName):
 | P0.2 | `Fonts.h/.cpp` 字体服务 + 回退链实测 | CI 绿；调试日志输出选定家族 |
 | P0.3 | `DwmTheme.h/.cpp` 三 API + OS 探测 | CI 绿（Win10 降级路径代码评审确认） |
 | P0.4 | `FluentDialog/FluentPropertyPage/FluentButton` + vcxproj/filters 登记 | CI 绿；临时在 About 框挂基类冒烟（下阶段移除临时性） |
-| P0.5 | `GdiImageDrawer::DrawTinted` + `memdc` 接入 QListCtrl 擦除路径 | CI 绿；滚动无闪烁（人工） |
+| P0.5 | `GdiImageDrawer::DrawTinted` 与列表 `LVS_EX_DOUBLEBUFFER` | CI 绿，滚动无闪烁（人工） |
 
 ### P1 主窗口
 
@@ -534,6 +533,8 @@ Load(themeName):
 - 矩阵：DPI 100/125/150% × 亮/暗（含系统自动切换触发）× 英文/简中
 - 功能回归：复制各类内容（文本/HTML/RTF/图片/文件）→ 弹窗显示 → 搜索（命中高亮/无结果态）→ 0-9 粘贴 → 分组（建/移/树导航）→ 好友发送 → 脚本执行 → 删除（含批量）→ Options 全 8 页过一遍 → 编辑窗打开/保存
 - 视觉走查：深色下无白底控件残留；焦点环可见；hover 无残影；跨屏拖动即时缩放
+- 同时打开主窗口、设置和全局快捷键窗口，在 100% 和 150% 两块屏幕间移动其中一个。分别检查字体、下拉项、角标和导航文字，再切换系统明暗、预览主题并取消，回到已访问过的设置页确认颜色恢复。
+- 用 Tab 进入侧栏，检查 Enter 只切换筛选。用鼠标和键盘操作复选框、单选框、语言与主题下拉框，确认保存后值正确。树与列表检查内容区配色，日期时间选择器、列表表头等系统部件仍使用原生绘制。
 
 ### 风险表
 

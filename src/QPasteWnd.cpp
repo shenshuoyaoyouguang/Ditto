@@ -526,10 +526,7 @@ int CQPasteWnd::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	}
 
 	m_alwaysOnToWarningStatic.Create(onTopMsg, WS_CHILD | SS_CENTERIMAGE | SS_NOTIFY, CRect(0, 0, 0, 0), this, ON_TOP_WARNING);
-	m_alwaysOnToWarningStatic.SetBkColor(CGetSetOptions::m_Theme.GetTokenSnapshot().accentSubtle);
-	m_alwaysOnToWarningStatic.SetTextColor(CGetSetOptions::m_Theme.GetTokenSnapshot().textPrimary);
 	m_alwaysOnToWarningStatic.SetToggleCursor(true);
-	m_alwaysOnToWarningStatic.SetFont(&m_groupFont);
 
 	m_noSearchResultsStatic.Create(onTopMsg, WS_CHILD, CRect(0, 0, 0, 0), this, ID_NO_SEARCH_RESULTS);
 
@@ -2255,31 +2252,29 @@ void CQPasteWnd::UpdateFont()
 	CGetSetOptions::GetFont(lf);
 	lf.lfHeight = m_DittoWindow.m_dpi.Scale(lf.lfHeight);
 	m_lstHeader.SetLogFont(lf);
+	UpdateThemeFonts();
+}
 
-	// search box and statics use the app font ramp (plan section 4.2)
-	AppFonts::Inst().Init(m_DittoWindow.m_dpi.GetDPI(), AppFonts::SnapshotFontFamily());
-
-	m_SearchFont.DeleteObject();
-	m_SearchFont.CreateFontIndirect(&AppFonts::Inst().BodyLogFont());
-	m_search.SetFont(&m_SearchFont);
-	m_search.SetPromptFont(m_SearchFont);
-
-	m_GroupTree.SetFont(&m_SearchFont);
-
-	LOGFONT lfCaption;
-	AppFonts::Inst().Get(Font_Caption)->GetLogFont(&lfCaption);
-	lfCaption.lfUnderline = FALSE;
-
-	m_groupFont.DeleteObject();
-	m_groupFont.CreateFontIndirect(&lfCaption);
-	m_stGroup.SetFont(&m_groupFont);
+void CQPasteWnd::UpdateThemeFonts()
+{
+	const UINT dpi = m_DittoWindow.m_dpi.GetDPI();
+	CFont* body = AppFonts::Inst().Get(Font_Body, dpi);
+	CFont* caption = AppFonts::Inst().Get(Font_Caption, dpi);
+	m_search.SetFont(body);
+	if (body != NULL)
+		m_search.SetPromptFont(*body);
+	m_GroupTree.SetFont(body);
+	m_stGroup.SetFont(caption);
+	m_alwaysOnToWarningStatic.SetFont(caption);
 	const auto& tokens = CGetSetOptions::m_Theme.GetTokenSnapshot();
+	m_alwaysOnToWarningStatic.SetBkColor(tokens.accentSubtle);
+	m_alwaysOnToWarningStatic.SetTextColor(tokens.textPrimary);
 	m_stGroup.SetBkColor(tokens.surfaceBase);
 	m_stGroup.SetTextColor(tokens.textSecondary);
 
 	m_noSearchResultsStatic.SetBkColor(tokens.surfaceBase);
 	m_noSearchResultsStatic.SetTextColor(tokens.textSecondary);
-	m_noSearchResultsStatic.SetFont(&m_SearchFont);
+	m_noSearchResultsStatic.SetFont(body);
 
 	m_lstHeader.CreateSmallFont();
 }
@@ -6338,8 +6333,7 @@ void CQPasteWnd::UpdateSidebarTreeDock()
 		}
 
 		m_GroupTree.ModifyStyle(TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS, TVS_TRACKSELECT | TVS_FULLROWSELECT);
-		m_GroupTree.SetBkColor(CGetSetOptions::m_Theme.GetTokenSnapshot().surfaceBase);
-		m_GroupTree.SetTextColor(CGetSetOptions::m_Theme.GetTokenSnapshot().textPrimary);
+		m_GroupTree.RefreshThemeColors();
 
 		if (m_DittoWindow.m_dpi.GetDPI() > 0)
 			m_GroupTree.SetItemHeight(m_DittoWindow.m_dpi.Scale(22));
@@ -8401,6 +8395,11 @@ void CQPasteWnd::RefreshScrollBarColors()
 
 void CQPasteWnd::RefreshThemeColors()
 {
+	UpdateThemeFonts();
+	m_chipBar.InvalidateLayout();
+	m_sidebar.InvalidateLayout();
+	m_GroupTree.RefreshThemeColors();
+
 	// Refresh caption bar colors
 	SetCaptionColorActive(CGetSetOptions::m_bShowPersistent, theApp.GetConnectCV());
 	SetCaptionOn(CGetSetOptions::GetCaptionPos(), true, CGetSetOptions::m_Theme.GetCaptionSize(), CGetSetOptions::m_Theme.GetCaptionFontSize());

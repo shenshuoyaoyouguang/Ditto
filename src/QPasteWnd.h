@@ -147,12 +147,10 @@ private:
     CAlphaBlend m_Alpha;
 	//CEditWithButton m_search;
 	CSymbolEdit m_search;
-    CFont m_SearchFont;
     bool m_bHideWnd;
     CString m_strSQLSearch;
 	CString m_strSearch;
     CGroupStatic m_stGroup;
-    CFont m_groupFont;
     CString m_Title;
 	// Declared before the group tree on purpose: the tree gets re-parented into
 	// the sidebar, and members are destroyed in reverse declaration order, so the
@@ -350,6 +348,7 @@ public:
 	void RefreshScrollBarColors();
 	// Refresh all theme colors (caption, scrollbars, etc.)
 	void RefreshThemeColors();
+	void UpdateThemeFonts();
 	bool DoActionEmailToAttachContent();
 	bool DoActionSlugify();
 	bool DoCopySelection();

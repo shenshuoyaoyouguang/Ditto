@@ -18,6 +18,8 @@
 #include "QRCodeViewer.h"
 #include "ToolTipEx.h"
 #include "OptionsSheet.h"
+#include "FluentDialog.h"
+#include "ThemeRefreshPolicy.h"
 #include "DeleteClipData.h"
 #include "DatabaseUtilities.h"
 
@@ -98,9 +100,9 @@ END_MESSAGE_MAP()
 // EnumThreadWindows takes a __stdcall WNDENUMPROC, which a captureless lambda
 // (a __cdecl function pointer) cannot satisfy. Defined up here because the
 // theme handlers below use them long before the old position.
-static BOOL CALLBACK RefreshCaptionColorsProc(HWND hwnd, LPARAM lParam)
+static BOOL CALLBACK RefreshWindowThemeProc(HWND hwnd, LPARAM lParam)
 {
-	CWnd* pWnd = CWnd::FromHandle(hwnd);
+	CWnd* pWnd = CWnd::FromHandlePermanent(hwnd);
 	if (pWnd == NULL)
 		return TRUE;
 
@@ -124,8 +126,15 @@ static BOOL CALLBACK RefreshCaptionColorsProc(HWND hwnd, LPARAM lParam)
 		((CToolTipEx*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(COptionsSheet)))
 		((COptionsSheet*)pWnd)->RefreshThemeColors();
+	else if (pWnd->IsKindOf(RUNTIME_CLASS(CFluentDialog)))
+		((CFluentDialog*)pWnd)->RefreshThemeColors();
 
 	return TRUE;
+}
+
+void CMainFrame::RefreshOpenWindowsTheme()
+{
+	EnumThreadWindows(::GetCurrentThreadId(), RefreshWindowThemeProc, 0);
 }
 
 static BOOL CALLBACK RedrawTopLevelProc(HWND hwnd, LPARAM lParam)
@@ -930,7 +939,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				// The paste window is rebuilt, but the other top level windows are
 				// not -- they cache their caption colours at creation time, so
 				// without this they stay on the old palette (half light, half dark).
-				EnumThreadWindows(::GetCurrentThreadId(), RefreshCaptionColorsProc, 0);
+				RefreshOpenWindowsTheme();
 			}
 		}
 		break;
@@ -1373,13 +1382,15 @@ LRESULT CMainFrame::OnOptionsClosed(WPARAM wParam, LPARAM lParam)
 	delete m_pOptions;
 	m_pOptions = NULL;
 
-	if (themeChanged)
+	// 预览会改写内存主题，取消时也需要恢复已保存的选择。
+	if (ditto::theme::ThemeRefreshPolicy::ReloadOnClose(themeChanged != FALSE, lParam != 0))
 	{
 		CGetSetOptions::m_Theme.Load(CGetSetOptions::GetTheme());
-
-		m_quickPaste.CloseQPasteWnd();
+		if (themeChanged)
+			m_quickPaste.CloseQPasteWnd();
+		RefreshOpenWindowsTheme();
 	}
-	else
+	if (!themeChanged)
 	{
 		if (m_quickPaste.m_pwndPaste != NULL)
 		{
@@ -1592,7 +1603,7 @@ LRESULT CMainFrame::OnDwmColorizationColorChanged(WPARAM wParam, LPARAM lParam)
 	// The top level windows (paste, edit frame, description popup, qr viewer,
 	// tooltip) cache their caption colours at creation time, so an accent-only
 	// change has to be pushed to them as well or they keep the old palette.
-	EnumThreadWindows(::GetCurrentThreadId(), RefreshCaptionColorsProc, 0);
+	RefreshOpenWindowsTheme();
 	EnumThreadWindows(::GetCurrentThreadId(), RedrawTopLevelProc, 0);
 
 	return 0;

@@ -17,6 +17,9 @@
 #include "Fonts.h"
 #include "DwmTheme.h"
 #include "DPI.h"
+#include "FluentDialog.h"
+#include "ThemeRefreshPolicy.h"
+#include "FluentOptionSubclass.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -118,6 +121,7 @@ END_MESSAGE_MAP()
 
 void COptionsSheet::OnDestroy()
 {
+	FluentOptionSubclass::Remove(m_hWnd);
 	CPropertySheet::OnDestroy();
 }
 
@@ -159,7 +163,7 @@ BOOL COptionsSheet::OnInitDialog()
 	// keyboard at all.
 	m_nav.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | LBS_OWNERDRAWVARIABLE | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_HASSTRINGS,
 		CRect(0, 0, m_navWidth, rcWindow.Height()), this, IDC_NAV_LIST);
-	m_nav.SetFont(AppFonts::Inst().Get(Font_Body));
+	m_nav.SetFont(AppFonts::Inst().Get(Font_Body, dpi.GetDPI()));
 	// The list only owner-draws its items, so the empty area below the last
 	// one kept the system window colour -- a light strip under a dark sheet.
 	m_navBg.DeleteObject();
@@ -181,6 +185,7 @@ BOOL COptionsSheet::OnInitDialog()
 	ShiftPages();
 
 	m_nav.SetCurSel(GetActiveIndex());
+	FluentOptionSubclass::Install(m_hWnd);
 
 	// fluent window chrome (no custom frame rework on the property sheet)
 	DwmTheme::ApplyRoundedCorners(m_hWnd, true);
@@ -225,8 +230,8 @@ HBRUSH COptionsSheet::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 	// dark sheet. A list box background can only be set through its parent's
 	// WM_CTLCOLORLISTBOX (CListBox has no SetBkColor and there is no
 	// LB_SETBKGND message).
-	if (nCtlColor == CTLCOLOR_LISTBOX && pWnd != NULL && m_bNavCreated &&
-		pWnd->GetSafeHwnd() == m_nav.GetSafeHwnd())
+	if (m_bNavCreated && (nCtlColor == CTLCOLOR_DLG || (nCtlColor == CTLCOLOR_LISTBOX &&
+		pWnd != NULL && pWnd->GetSafeHwnd() == m_nav.GetSafeHwnd())))
 	{
 		pDC->SetTextColor(CGetSetOptions::m_Theme.GetTokenSnapshot().textPrimary);
 		pDC->SetBkColor(CGetSetOptions::m_Theme.GetTokenSnapshot().surfaceBase);
@@ -245,9 +250,16 @@ void COptionsSheet::RefreshThemeColors()
 	m_navBg.DeleteObject();
 	m_navBg.CreateSolidBrush(CGetSetOptions::m_Theme.GetTokenSnapshot().surfaceBase);
 
+	DwmTheme::ApplyDarkCaption(m_hWnd, CGetSetOptions::m_Theme.GetTokenSnapshot().isDarkTheme);
 	if (m_nav.GetSafeHwnd() != NULL)
-		m_nav.Invalidate();
-	Invalidate();
+		m_nav.SetFont(AppFonts::Inst().Get(Font_Body, CDPI(m_hWnd).GetDPI()));
+
+	ditto::theme::ThemeRefreshPolicy::ForEachFluentPage(GetPageCount(),
+		[this](std::size_t index) { return GetPage(static_cast<int>(index)); },
+		[](CPropertyPage* page) { return page->GetSafeHwnd() && page->IsKindOf(RUNTIME_CLASS(CFluentPropertyPage)); },
+		[](CPropertyPage* pPage) { ((CFluentPropertyPage*)pPage)->RefreshThemeColors(); });
+
+	RedrawWindow(NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 void COptionsSheet::LayoutNav(int cx, int cy)
@@ -401,7 +413,7 @@ void COptionsSheet::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct)
 
 	pDC->SetBkMode(TRANSPARENT);
 	pDC->SetTextColor(bSelected ? theme.textPrimary : theme.textSecondary);
-	CFont* pOld = pDC->SelectObject(bSelected ? AppFonts::Inst().Get(Font_BodyStrong) : AppFonts::Inst().Get(Font_Body));
+	CFont* pOld = pDC->SelectObject(AppFonts::Inst().Get(bSelected ? Font_BodyStrong : Font_Body, dpi.GetDPI()));
 	// Same inset as the CSidebar rows: without it the label sits flush against
 	// the window edge and runs over the accent bar drawn at rc.left + 4.
 	CRect rcText(rc);
@@ -440,5 +452,5 @@ void COptionsSheet::OnSize(UINT nType, int cx, int cy)
 void COptionsSheet::OnNcDestroy()
 {
 	CPropertySheet::OnNcDestroy();
-	::PostMessage(m_hWndParent, WM_OPTIONS_CLOSED, m_themeChanged, 0);
+	::PostMessage(m_hWndParent, WM_OPTIONS_CLOSED, m_themeChanged, m_themePreviewed);
 }

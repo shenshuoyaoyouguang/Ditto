@@ -2449,8 +2449,6 @@ void CQListCtrl::SetDpiInfo(CDPI* dpi)
 	m_stickyImage.Reset();
 	m_stickyImage.LoadStdImageDPI(m_windowDpi->GetDPI(), IDB_STICKY_16_16, IDB_STICKY_20_20, IDB_STICKY_24_24, IDB_STICKY_24_24, IDB_STICKY_32_32, _T("PNG"));
 
-	DeleteObject(m_SmallFont);
-
 	CreateSmallFont();
 }
 
@@ -2458,17 +2456,22 @@ void CQListCtrl::CreateSmallFont()
 {
 	// badge digits use the app font family (the old raster "Small Font" has no
 	// modern sizes); the user's size option (in points) is still honored
-	AppFonts::Inst().EnsureInitialized();
-
-	LOGFONT lf;
-	AppFonts::Inst().Get(Font_Caption)->GetLogFont(&lf);
+	CFont* caption = AppFonts::Inst().Get(Font_Caption, m_windowDpi ? m_windowDpi->GetDPI() : 96);
+	LOGFONT lf{};
+	if (!caption || !caption->GetLogFont(&lf))
+		return;
 	if (m_windowDpi != NULL)
 	{
 		lf.lfHeight = -MulDiv(CGetSetOptions::GetFirstTenHotKeysFontSize(), m_windowDpi->GetDPI(), 72);
 	}
 	lf.lfWeight = FW_NORMAL;
 
-	m_SmallFont = ::CreateFontIndirect(&lf);
+	if (HFONT replacement = ::CreateFontIndirect(&lf))
+	{
+		if (m_SmallFont)
+			::DeleteObject(m_SmallFont);
+		m_SmallFont = replacement;
+	}
 }
 
 void CQListCtrl::OnMouseHWheel(UINT nFlags, short zDelta, CPoint pt)

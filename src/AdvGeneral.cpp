@@ -164,6 +164,18 @@ END_MESSAGE_MAP()
 #define SETTING_USE_MODERN_SCROLLBAR 110
 #define SETTING_ENFORCE_CLIPBOARD_IGNORE_FORMATS 111
 
+void CAdvGeneral::RefreshThemeColors()
+{
+	CFluentDialog::RefreshThemeColors();
+	if (m_propertyGrid.GetSafeHwnd())
+	{
+		const auto& tokens = CGetSetOptions::m_Theme.GetTokenSnapshot();
+		m_propertyGrid.SetCustomColors(tokens.surfaceElevated, tokens.textPrimary,
+			tokens.controlFill, tokens.textSecondary, tokens.surfaceElevated,
+			tokens.textSecondary, tokens.strokeDivider);
+	}
+}
+
 BOOL CAdvGeneral::OnInitDialog()
 {
 	CFluentDialog::OnInitDialog();
@@ -191,19 +203,6 @@ BOOL CAdvGeneral::OnInitDialog()
 	CDPI dpi(m_hWnd);
 	hdItem.cxy = dpi.Scale(400); // whatever you want the property name column width to be
 	m_propertyGrid.GetHeaderCtrl().SetItem(0, &hdItem);
-
-	m_propertyGrid.SetFont(this->GetFont());
-
-	// align the mfc property grid with the theme tokens (plan section 5.6)
-	const auto& tokens = CGetSetOptions::m_Theme.GetTokenSnapshot();
-	m_propertyGrid.SetCustomColors(
-		tokens.surfaceElevated,
-		tokens.textPrimary,
-		tokens.controlFill,
-		tokens.textSecondary,
-		tokens.surfaceElevated,
-		tokens.textSecondary,
-		tokens.strokeDivider);
 
 	pGroupTest->AddSubItem(new CMFCPropertyGridProperty(_T("Activate window delay (100ms default)"), (long)CGetSetOptions::SendKeysDelay(), _T(""), SETTING_ACTIVATE_WINDOW_DELAY));
 

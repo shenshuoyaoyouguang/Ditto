@@ -412,6 +412,12 @@
     <ClCompile Include="src\FluentOptionPaint.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FluentOptionKind.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\FluentOptionSubclass.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FluentDialog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -650,6 +656,15 @@
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\FluentOptionPaint.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\FluentOptionKind.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\FluentOptionSubclass.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\FontCachePolicy.h">
       <Filter>src</Filter>
     </ClInclude>
     <ClInclude Include="src\FluentProgressBar.h">
@@ -937,6 +952,9 @@
     <ClInclude Include="src\ThemeTokens.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="src\ThemeRefreshPolicy.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="src\ListLayoutMath.h">
       <Filter>src</Filter>
     </ClInclude>
@@ -1050,6 +1068,9 @@
     <ClInclude Include="src\ModernScrollBar.h" />
     <ClInclude Include="src\ChipBar.h" />
     <ClInclude Include="src\Sidebar.h" />
+    <ClInclude Include="src\SidebarKeyboard.h">
+      <Filter>src</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="CP_Main.rc">
