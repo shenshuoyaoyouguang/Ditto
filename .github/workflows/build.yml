@@ -161,7 +161,6 @@ jobs:
             Release64\ICU_Loader.dll
             Release64\z.dll
             Release64\tinyxml2.dll
-            Release64\Addins\DittoUtil.dll
             
       - id: sign-exe
         if: steps.check_signing.outputs.available == 'true'
@@ -282,7 +281,6 @@ jobs:
             Release64\ICU_Loader.dll
             Release64\z.dll
             Release64\tinyxml2.dll
-            Release64\Addins\DittoUtil.dll
             DittoSetup\output\DittoSetup_${{env.VERSION_FILENAME}}.exe
             DittoSetup\output\DittoPortable_${{env.VERSION_FILENAME}}.zip
             DittoSetup\output\DittoDebug_${{env.VERSION_FILENAME}}.7z

@@ -39,7 +39,6 @@ long CGetSetOptions::m_bDoubleClickingOnCaptionDoes;
 BOOL CGetSetOptions::m_bPrompForNewGroupName;
 BOOL CGetSetOptions::m_bSendPasteOnFirstTenHotKeys;
 CSendClients CGetSetOptions::m_SendClients[MAX_SEND_CLIENTS];
-long CGetSetOptions::m_lAutoSendClientCount;
 CString CGetSetOptions::m_csIPListToPutOnClipboard;
 BOOL CGetSetOptions::m_bLogSendReceiveErrors;
 BOOL CGetSetOptions::m_HideDittoOnHotKeyIfAlreadyShown;
@@ -76,8 +75,6 @@ BOOL CGetSetOptions::m_useModernScrollBar = TRUE;
 BOOL CGetSetOptions::m_bShowAlwaysOnTopWarning = TRUE;
 CRegExFilterHelper CGetSetOptions::m_regexHelper;
 CString CGetSetOptions::m_ignoreAnnoyingCFDIB = "";
-CChaiScriptXml CGetSetOptions::m_copyScripts;
-CChaiScriptXml CGetSetOptions::m_pasteScripts;
 long CGetSetOptions::m_tooltipTimeout;
 BOOL CGetSetOptions::m_cleanRTFBeforeDrawing = TRUE;
 int CGetSetOptions::m_doubleKeyStrokeTimeout = 350;
@@ -245,20 +242,8 @@ void CGetSetOptions::LoadSettings()
 		m_regexHelper.Add(i, data);
 	}
 
-	GetClientSendCount();
-
 	m_Theme.Load(GetTheme());
 
-	m_copyScripts.Load(GetCopyScriptsXml());
-	if (m_copyScripts.m_assignedGuidOnLoad)
-	{
-		SetCopyScriptsXml(m_copyScripts.Save());
-	}
-	m_pasteScripts.Load(GetPasteScriptsXml());
-	if (m_pasteScripts.m_assignedGuidOnLoad)
-	{
-		SetPasteScriptsXml(m_pasteScripts.Save());
-	}
 
 	m_tooltipTimeout = GetToolTipTimeout();
 }
@@ -1313,9 +1298,6 @@ void CGetSetOptions::SetSendClients(CSendClients Client, int nPos)
 	cs.Format(_T("sendclient_ip_%d"), nPos);
 	SetProfileString(cs, Client.csIP);
 
-	cs.Format(_T("sendclient_autosend_%d"), nPos);
-	SetProfileLong(cs, Client.bSendAll);
-
 	cs.Format(_T("sendclient_description_%d"), nPos);
 	SetProfileString(cs, Client.csDescription);
 
@@ -1333,28 +1315,12 @@ CSendClients CGetSetOptions::GetSendClients(int nPos)
 	cs.Format(_T("sendclient_ip_%d"), nPos);
 	Client.csIP = GetProfileString(cs, "");
 
-	cs.Format(_T("sendclient_autosend_%d"), nPos);
-	Client.bSendAll = GetProfileLong(cs, FALSE);
-
 	cs.Format(_T("sendclient_description_%d"), nPos);
 	Client.csDescription = GetProfileString(cs, "");
 
 	m_SendClients[nPos] = Client;
 
 	return Client;
-}
-
-void CGetSetOptions::GetClientSendCount()
-{
-	m_lAutoSendClientCount = 0;
-	for(int i = 0; i < MAX_SEND_CLIENTS; i++)
-	{
-		if(m_SendClients[i].csIP.GetLength() > 0)
-		{
-			if(m_SendClients[i].bSendAll)
-				m_lAutoSendClientCount++;
-		}
-	}
 }
 
 CString	CGetSetOptions::GetListToPutOnClipboard()			
@@ -1776,10 +1742,6 @@ CString CGetSetOptions::GetPath(long lPathID)
 	case PATH_LOG_FILE:if(CGetSetOptions::GetIsPortableDitto() == false)
 		csDir = GetAppDataPath();		
 
-		break;
-
-	case PATH_ADDINS:
-		csDir += "Addins\\";		
 		break;
 
 	case PATH_REMOTE_FILES:
@@ -2352,16 +2314,6 @@ CString	CGetSetOptions::GetDiffApp()
 	return GetProfileString(_T("DiffApp"), _T(""));
 }
 
-void CGetSetOptions::SetQRCodeBorderPixels(int val)
-{
-	SetProfileLong(_T("QRCodeBorderPixels"), val);
-}
-
-int CGetSetOptions::GetQRCodeBorderPixels()
-{
-	return GetProfileLong(_T("QRCodeBorderPixels"), 30);
-}
-
 CString	CGetSetOptions::GetTranslateUrl()
 {
 	return GetProfileString(_T("TranslateUrl"), _T("https://translate.google.com/?text=%s"));
@@ -2759,28 +2711,6 @@ void CGetSetOptions::SetShowStartupMessage(int val)
 	SetProfileLong(_T("ShowStartupMessage"), val);
 }
 
-CString CGetSetOptions::GetCopyScriptsXml()
-{
-	return GetProfileString("CopyScriptsXml", "");
-}
-
-void CGetSetOptions::SetCopyScriptsXml(CString val)
-{
-	m_copyScripts.Load(val);
-	SetProfileString(_T("CopyScriptsXml"), val);
-}
-
-CString CGetSetOptions::GetPasteScriptsXml()
-{
-	return GetProfileString("PasteScriptsXml", "");
-}
-
-void CGetSetOptions::SetPasteScriptsXml(CString val)
-{
-	m_pasteScripts.Load(val);
-	SetProfileString(_T("PasteScriptsXml"), val);
-}
-
 long CGetSetOptions::GetToolTipTimeout()
 {
 	return GetProfileLong("ToolTipTimeout", -1);
@@ -3046,10 +2976,10 @@ void CGetSetOptions::SetIgnoreAnnoyingCFDIB(CString val)
 	SetProfileString("IgnoreAnnoyingCFDIB", val);
 }
 
-set<CString> CGetSetOptions::GetIgnoreAnnoyingCFDIBSet(BOOL useCache)
+std::set<CString> CGetSetOptions::GetIgnoreAnnoyingCFDIBSet(BOOL useCache)
 {
 	CString rawString = CGetSetOptions::GetIgnoreAnnoyingCFDIB(useCache);
-	set<CString> processSet;
+	std::set<CString> processSet;
 	CTokenizer token(rawString, _T(";"));
 	CString process;
 	while (token.Next(process))
@@ -3124,16 +3054,6 @@ BOOL CGetSetOptions::SetRTFEditorPath(CString path)
 CString CGetSetOptions::GetRTFEditorPath()
 {
 	return GetProfileString("RTFEditorPath", _T(""));
-}
-
-BOOL CGetSetOptions::SetQRCodeUrl(CString path)
-{
-	return SetProfileString("QRCodeUrl", path);
-}
-
-CString CGetSetOptions::GetQRCodeUrl()
-{
-	return GetProfileString("QRCodeUrl", _T(""));
 }
 
 void CGetSetOptions::SetAppendRemoveComputerNameAndIPToDescription(BOOL val)

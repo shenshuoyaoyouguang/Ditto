@@ -91,18 +91,17 @@
 | `CMoveToGroupDlg` / `CGroupName` / `CAddType` | 组操作、添加格式 | 高频小框 |
 | `CFriendPromptDlg` / `CFriendDetails` | 发送给好友 / 好友编辑 | 网络功能 |
 | `CGlobalClips` | 全局热键列表（无模态） | |
-| `CScriptEditor` | ChaiScript 脚本管理 | |
 | `CFileTransferProgressDlg` | 传输进度，`CAnimateCtrl` 播放 FILECOPY.AVI | AVI 需替换 |
 | `CEditFrameWnd`/`CEditWnd` | 剪贴项编辑器窗口链（自绘标题栏 + `CTabCtrlEx` + RulerRichEdit） | |
 | `CToolTipEx` | 富文本描述悬浮窗（含 `CImageViewer`） | |
-| `CQRCodeViewer` / `CProgressWnd` / `CNoDbFrameWnd` | 二维码 / 删除进度 / 无数据库窗 | |
+| `CProgressWnd` / `CNoDbFrameWnd` | 删除进度 / 无数据库窗 | |
 
 **系统性问题**：
 
 | # | 问题 | 证据 |
 |---|---|---|
 | D1 | 几乎全部对话框 `FONT 8, "MS Shell Dlg"`；`IDD_DIALOG_REMOTE_FILE` 更老，`MS Sans Serif` | `CP_Main.rc:749` 等 20+ 处、rc:1099 |
-| D2 | 布局固定：rc 的 `AFX_DIALOG_LAYOUT` 段全为 0，MFC 自动布局关闭；自研 `CDialogResizer` 仅 5 个对话框在用（CopyProperties/AdvGeneral/DeleteClipData/GlobalClips/ScriptEditor） | `DialogResizer.h:14-40` |
+| D2 | 布局固定：rc 的 `AFX_DIALOG_LAYOUT` 段全为 0，MFC 自动布局关闭；自研 `CDialogResizer` 仅 4 个对话框在用（CopyProperties/AdvGeneral/DeleteClipData/GlobalClips） | `DialogResizer.h:14-40` |
 | D3 | 无任何对话框接主题（OnCtlColor 多为空实现或已注释），亮色系统灰 + 深色主题主窗口并存 | `OptionsGeneral.cpp:457-467` 等 |
 | D4 | 字体三分裂：MS Shell Dlg（rc 主体）/ Segoe UI（仅 Adv 页 + 窗口类硬编码）/ MS Sans Serif（2 处遗留） | 见 1.2/1.3 |
 | D5 | 旧新图标并存：多 DPI PNG 新体系 vs `Toolbar.bmp`/`back.bmp` 等 BMP 旧资产 | `CP_Main.rc:83-119` |
@@ -113,7 +112,7 @@
 
 - `CTheme` XML 引擎：`rgb()/hsl()/#RRGGBB` 解析、`LoadWindowsAccentColor()` 跟随系统强调色、文件热重载（LastWriteTime 检查）、单例 `CGetSetOptions::m_Theme`
 - 深色模式检测：`DarkAppWindows10Setting()`（`Misc.cpp:1561`）+ `MainFrm.cpp:855` 定时器轮询，已能自动切主题
-- `CDittoWindow` 自绘标题栏（被 QPasteWnd/CToolTipEx/QRCodeViewer/CEditFrameWnd 共用）——单点改造全链受益
+- `CDittoWindow` 自绘标题栏（被 QPasteWnd/CToolTipEx/CEditFrameWnd 共用）——单点改造全链受益
 - `CModernScrollBar`、`CGdipButton`+`GdiImageDrawer` 多 DPI PNG 管线、`CDimWnd` 模态压暗、`CToolTipEx`
 - `CMemDCEx` 双缓冲（`memdc.h`）、`CDPI`（`DPI.h`，GetDpiForWindow 三级回退）
 
@@ -416,7 +415,6 @@ class CFluentButton : public CButton {   // BS_OWNERDRAW
 | `CAddType` | 纯文案框，基类化即可 |
 | `CFriendPromptDlg`/`CFriendDetails` | 好友列表行高 32px + hover；IP 输入 Monospace（Consolas → Cascadia Mono 回退） |
 | `CGlobalClips` | 列表接 token；已有 resizer 保留 |
-| `CScriptEditor` | 编辑区底 Surface.Elevated；已有 resizer 保留 |
 | `CFileTransferProgressDlg` | **CAnimateCtrl + FILECOPY.AVI 废弃**，换 `CFluentProgressBar`（新控件：8px 高圆角槽 Stroke.Card + Accent 填充）。**marquee 已移除（2026-10-03，a4e6bb5，PR #49）**：自绘 marquee 无法与 DWM/GDI 帧节奏稳定同步，不确定进度回退为普通 Accent 填充条；后续只有找到可行方案再恢复 |
 | `CAbout` | HyperLink 换 `Accent.Text` 色 + hover 下划线（保留 CHyperLink 类，改其颜色源）；版本号 Text.Secondary |
 
@@ -424,7 +422,6 @@ class CFluentButton : public CButton {   // BS_OWNERDRAW
 
 - `CEditFrameWnd`/`CEditWnd`：标题栏已复用 CDittoWindow，随 5.1 自动受益；`CTabCtrlEx`（`TabCtrl.h:169` 自绘）对齐 token：tab 底 Surface.Base、选中 tab = Accent.Subtle 胶囊 + BodyStrong 字重；RulerRichEdit 工具栏位图**本期不动**（BMP 五档 DPI 重绘成本高、低频），仅在文档标记为后续可选；
 - `CToolTipEx`：底 Surface.Elevated + 1px Stroke.Card + `DwmTheme::ApplyRoundedCorners`；文字 Text.Primary/Secondary 分层；
-- `CQRCodeViewer`：同上；QR 白底保留（扫码对比度需要），外加 8px 白 padding 已有则不动；
 - `CNoDbFrameWnd`/`CProgressWnd`：基类化 + 文案层级（标题 BodyStrong + 说明 Secondary）。
 
 ### 5.9 图标资源策略
