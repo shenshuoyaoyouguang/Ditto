@@ -545,32 +545,36 @@ inline std::wstring MoveScope(bool grouped, bool sticky, int id)
 		std::to_wstring(id) + L")";
 }
 
-inline std::wstring MoveEdgeSql(const std::wstring& filter, int id, bool grouped, bool sticky, bool top)
+inline std::wstring MoveEdgeSql(const std::wstring& orderScope, int id, bool grouped, bool sticky, bool top)
 {
-	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + filter +
+	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + orderScope +
 		L") AND " + MoveScope(grouped, sticky, id) + L" ORDER BY " + SortSql(grouped, !top) + L" LIMIT 1";
 }
 
-inline std::wstring MoveNeighborsSql(const std::wstring& filter, int id, bool grouped, bool sticky, bool up)
+inline std::wstring MoveNeighborsSql(const std::wstring& orderScope, int id, bool grouped, bool sticky, bool up)
 {
 	// 旧分组可能没有普通顺序值。显式比较 IS NOT NULL 以匹配 SQLite 降序的 NULL 位置。
 	const auto order = OrderColumn(grouped, false);
 	const auto keys = OrderColumn(grouped, true) + L", -bIsGroup, " + order +
 		L" IS NOT NULL, IFNULL(" + order + L", 0), -lID";
-	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + filter +
+	return L"SELECT lID, " + OrderColumn(grouped, sticky) + L" FROM Main WHERE (" + orderScope +
 		L") AND " + MoveScope(grouped, sticky, id) + L" AND (" + keys + (up ? L") > " : L") < ") +
 		L"(SELECT " + keys + L" FROM Main WHERE lID = " + std::to_wstring(id) +
 		L") ORDER BY " + SortSql(grouped, up) + L" LIMIT 2";
 }
 
 // 只有并列或浮点间隙耗尽时才重排。先固定原顺序，再把目标放在邻项紧前或紧后。
-inline std::wstring RenumberMoveSql(int groupId, bool sticky, int id, int neighbor, bool up)
+inline std::wstring RenumberMoveSql(int groupId, bool sticky, int id, int neighbor, bool up,
+	const std::wstring& orderScope = L"")
 {
 	const bool grouped = groupId >= 0;
 	const auto column = OrderColumn(grouped, sticky);
 	// 普通序也用于自动清理。包括已置顶记录，保留它们取消置顶后的相对位置。
-	const auto scope = (grouped ? GroupFilterSql(groupId) + L" AND " : L"") +
-		(sticky ? MoveScope(grouped, true, id) : L"bIsGroup = (SELECT bIsGroup FROM Main WHERE lID = " + std::to_wstring(id) + L")");
+	const auto moveScope = sticky ? MoveScope(grouped, true, id)
+		: L"bIsGroup = (SELECT bIsGroup FROM Main WHERE lID = " + std::to_wstring(id) + L")";
+	const auto scope = orderScope.empty()
+		? (grouped ? GroupFilterSql(groupId) + L" AND " : L"") + moveScope
+		: L"(" + orderScope + L") AND " + moveScope;
 	const auto sort = sticky ? SortSql(grouped, true) : column + L" ASC, lID DESC";
 	return L"WITH ranked AS MATERIALIZED (SELECT lID, ROW_NUMBER() OVER (ORDER BY " +
 		sort + L") AS pos FROM Main WHERE " + scope + L") "

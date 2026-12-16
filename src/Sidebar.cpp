@@ -210,6 +210,8 @@ BOOL CSidebar::OnEraseBkgnd(CDC* /*pDC*/)
 
 void CSidebar::OnLButtonDown(UINT nFlags, CPoint point)
 {
+	SetFocus();
+
 	int view = ViewHitTest(point);
 	if (view >= 0)
 	{

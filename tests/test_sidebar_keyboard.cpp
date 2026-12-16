@@ -24,6 +24,16 @@ int main()
 {
     test_starred_sidebar_selection();
     using ditto::ui::MoveSidebarSelection;
+    using ditto::ui::ShouldTypeToSearch;
+    assert(ShouldTypeToSearch('A', false));
+    assert(ShouldTypeToSearch('?', false));
+    assert(!ShouldTypeToSearch('\t', false));
+    assert(!ShouldTypeToSearch('\b', false));
+    assert(!ShouldTypeToSearch('\r', false));
+    assert(!ShouldTypeToSearch(0x1B, false));
+    assert(!ShouldTypeToSearch(0x7F, false));
+    assert(!ShouldTypeToSearch(0x85, false));
+    assert(!ShouldTypeToSearch('A', true));
     assert(MoveSidebarSelection(0, 0x28, 6) == 1);
     assert(MoveSidebarSelection(5, 0x28, 6) == 0);
     assert(MoveSidebarSelection(0, 0x26, 6) == 5);

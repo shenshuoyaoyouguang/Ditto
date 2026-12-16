@@ -38,7 +38,7 @@
 
 ### 任务 2：列表排序全序
 
-**文件：** `src/ListQueryBuilder.h`、`src/QPasteWnd.h`、`src/QPasteWnd.cpp`、`src/MainFrm.cpp`、`tests/test_list_query_builder.cpp`。
+**文件：** `src/ListQueryBuilder.h`、`src/QPasteWnd.h`、`src/QPasteWnd.cpp`、`src/QPasteWndThread.cpp`、`src/MainFrm.cpp`、`tests/test_list_query_builder.cpp`。
 
 - [x] 主列表、分组列表和内存比较器均以 `lID ASC` 处理并列项。
 - [x] 快捷键复用列表视图。跳转和跨页移动由 `QPasteWndThread.cpp` 按当前查询的排名加载目标，窗口按 ID 恢复选择。
@@ -58,4 +58,4 @@
 - [x] 四个相关测试通过 Linux 原生编译运行。使用 MinGW 交叉编译并在 Wine 下运行全部 14 个独立测试，均通过。
 - [x] 两个项目检查脚本均通过。新增测试已接入构建和拉取请求工作流。
 
-当前环境未执行 MSVC/MFC 主程序构建及原生 Windows 交互验证。
+Windows CI/MSVC 主程序构建已通过；当前 Linux 环境未执行原生 Windows 交互验证。

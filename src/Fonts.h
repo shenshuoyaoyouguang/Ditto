@@ -10,6 +10,8 @@ public:
 	static void ApplyToChildren(CWnd* window, UINT dpi);
 
 private:
+	AppFonts() = default;
+
 	struct FontSet
 	{
 		CFont fonts[Font_Count];

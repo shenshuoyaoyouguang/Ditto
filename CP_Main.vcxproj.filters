@@ -877,6 +877,12 @@
     <ClInclude Include="src\ListLayoutMath.h">
       <Filter>src</Filter>
     </ClInclude>
+    <ClInclude Include="src\LayoutMath.h">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\OptionsLayoutMath.h">
+      <Filter>src</Filter>
+    </ClInclude>
     <ClInclude Include="src\ToolTipEx.h">
       <Filter>src</Filter>
     </ClInclude>

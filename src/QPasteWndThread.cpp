@@ -98,28 +98,32 @@ void CQPasteWndThread::OnSetListCount(void *param)
     try
     {
         lRecordCount = theApp.m_db.execScalar(countSQL);
-		if (!selectionSQL.IsEmpty())
+		try
 		{
-			auto rows = theApp.m_db.execQuery(selectionSQL);
-			while (!rows.eof())
+			if (!selectionSQL.IsEmpty())
 			{
-				const int index = rows.getIntField(0);
-				CMainTable table;
-				CQPasteWnd::FillMainTable(table, rows);
+				auto rows = theApp.m_db.execQuery(selectionSQL);
+				while (!rows.eof())
 				{
-					ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
-					if (m_countGeneration != pasteWnd->m_listGeneration || pasteWnd->m_bStopQuery)
-						break;
-					if (index >= 0 && index < lRecordCount)
+					const int index = rows.getIntField(0);
+					CMainTable table;
+					CQPasteWnd::FillMainTable(table, rows);
 					{
-						if (static_cast<size_t>(index) >= pasteWnd->m_listItems.size())
-							pasteWnd->m_listItems.resize(index + 1);
-						pasteWnd->m_listItems[index] = table;
+						ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
+						if (m_countGeneration != pasteWnd->m_listGeneration || pasteWnd->m_bStopQuery)
+							break;
+						if (index >= 0 && index < lRecordCount)
+						{
+							if (static_cast<size_t>(index) >= pasteWnd->m_listItems.size())
+								pasteWnd->m_listItems.resize(index + 1);
+							pasteWnd->m_listItems[index] = table;
+						}
 					}
+					rows.nextRow();
 				}
-				rows.nextRow();
 			}
 		}
+		CATCH_SQLITE_EXCEPTION
 		::PostMessage(pasteWnd->m_hWnd, NM_SET_LIST_COUNT, lRecordCount, m_countGeneration);
     }
     CATCH_SQLITE_EXCEPTION 

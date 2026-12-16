@@ -17,7 +17,7 @@
 #include "Fonts.h"
 #include "DwmTheme.h"
 #include "DPI.h"
-#include "ListLayoutMath.h"
+#include "OptionsLayoutMath.h"
 #include "FluentDialog.h"
 #include "ThemeRefreshPolicy.h"
 #include "FluentOptionSubclass.h"
@@ -155,7 +155,7 @@ BOOL COptionsSheet::OnInitDialog()
 	CDPI dpi;
 	dpi.SetHwnd(m_hWnd);
 	m_initialDpi = m_layoutDpi = dpi.GetDPI();
-	m_navWidth = dpi.Scale(ListLayoutMath::kOptionsNavWidth);
+	m_navWidth = dpi.Scale(OptionsLayoutMath::kNavWidth);
 
 	if (GetTabControl() != NULL)
 	{
@@ -330,7 +330,7 @@ void COptionsSheet::ShiftFrameButtons()
 			continue;
 
 		const CRect& base = m_rcButtonBase[i];
-		const auto rect = ListLayoutMath::OptionsControlRect({ static_cast<int>(base.left),
+		const auto rect = OptionsLayoutMath::ControlRect({ static_cast<int>(base.left),
 			static_cast<int>(base.top), static_cast<int>(base.right), static_cast<int>(base.bottom) },
 			m_initialDpi, m_layoutDpi);
 		pButton->MoveWindow(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
@@ -357,7 +357,7 @@ void COptionsSheet::ShiftPages()
 		ScreenToClient(rcPage);
 		// x is absolute (recorded origin + nav width), never relative to the
 		// current rect -- OnSize re-runs this on every resize.
-		int x = ListLayoutMath::ScaleValue(m_ptPageOrigin.x, m_layoutDpi, m_initialDpi);
+		int x = OptionsLayoutMath::ScaleValue(m_ptPageOrigin.x, m_layoutDpi, m_initialDpi);
 		pPage->MoveWindow(x + m_navWidth, rcPage.top, rcPage.Width(), rcPage.Height());
 	}
 }
@@ -447,10 +447,10 @@ LRESULT COptionsSheet::OnDpiChanged(WPARAM wParam, LPARAM)
 		return Default();
 	// 系统布局期间同步触发的 WM_SIZE 也要使用新 DPI。
 	m_layoutDpi = HIWORD(wParam);
-	m_navWidth = ListLayoutMath::ScaleValue(ListLayoutMath::kOptionsNavWidth, m_layoutDpi);
+	m_navWidth = OptionsLayoutMath::ScaleValue(OptionsLayoutMath::kNavWidth, m_layoutDpi);
 	const LRESULT result = Default();
 	m_nav.SetFont(AppFonts::Inst().Get(Font_Body, m_layoutDpi));
-	const int rowHeight = ListLayoutMath::ScaleValue(34, m_layoutDpi);
+	const int rowHeight = OptionsLayoutMath::ScaleValue(34, m_layoutDpi);
 	for (int i = 0; i < m_nav.GetCount(); ++i)
 		m_nav.SetItemHeight(i, rowHeight);
 	CRect client;

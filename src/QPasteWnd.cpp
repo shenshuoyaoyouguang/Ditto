@@ -5,6 +5,7 @@
 #include "..\Shared\Tokenizer.h"
 #include ".\qpastewnd.h"
 #include "ActionEnums.h"
+#include "Accels.h"
 #include "CF_TextAggregator.h"
 #include "CF_UnicodeTextAggregator.h"
 #include "client.h"
@@ -1535,6 +1536,7 @@ BOOL CQPasteWnd::FillList(CString csSQLSearch, const ARRAY* selection)
 
 	const auto view = ListQuery::BaseViewSql(m_bShowStarredClips, theApp.m_GroupID,
 		CGetSetOptions::m_bShowAllClipsInMainList != FALSE, CGetSetOptions::GetShowGroupsInMainList() != FALSE);
+	m_listOrderScope = view.filter;
 	CString strFilter(view.filter.c_str());
 	if (OrderGroupId() >= 0)
 		m_stGroup.SetWindowText(theApp.m_GroupText);
@@ -3151,24 +3153,31 @@ BOOL CQPasteWnd::PreTranslateMessage(MSG* pMsg)
 		}
 		else if (pMsg->message == WM_CHAR)
 		{
-			if (pMsg->hwnd == m_lstHeader.m_hWnd)
+			const bool fromTypeToSearchWindow =
+				pMsg->hwnd == m_lstHeader.m_hWnd || pMsg->hwnd == m_sidebar.m_hWnd;
+			if (fromTypeToSearchWindow)
 			{
-				bool bStartNewSearch = (IsSearchFocused() == false);
-				TCHAR ch = (TCHAR)pMsg->wParam;
-				m_search.SetFocus();
-				CString csSearch;
-				if (bStartNewSearch == false)
+				const BYTE modifiers = CAccels::GetKeyStateModifiers();
+				const bool hasControlAltOrWin = (modifiers & (HOTKEYF_CONTROL | HOTKEYF_ALT | HOTKEYF_EXT)) != 0;
+				if (ditto::ui::ShouldTypeToSearch(static_cast<unsigned int>(pMsg->wParam), hasControlAltOrWin))
 				{
-					m_search.GetWindowText(csSearch);
+					bool bStartNewSearch = (IsSearchFocused() == false);
+					TCHAR ch = (TCHAR)pMsg->wParam;
+					m_search.SetFocus();
+					CString csSearch;
+					if (bStartNewSearch == false)
+					{
+						m_search.GetWindowText(csSearch);
+					}
+					csSearch += ch;
+					m_search.SetWindowText(csSearch);
+					int nLen = csSearch.GetLength();
+					m_search.SetSel(nLen, nLen);
+
+					OnSearchEditChange();
+
+					return TRUE;
 				}
-				csSearch += ch;
-				m_search.SetWindowText(csSearch);
-				int nLen = csSearch.GetLength();
-				m_search.SetSel(nLen, nLen);
-
-				OnSearchEditChange();
-
-				return TRUE;
 			}
 		}
 		break;
@@ -4716,7 +4725,7 @@ bool CQPasteWnd::DoMoveClip(bool up, bool toEdge)
 	{
 		const int id = IDs[forward ? i : count - 1 - i];
 		CClip clip;
-		if (clip.LoadMainTable(id) && clip.MoveInList(OrderGroupId(), m_listFilter, up, toEdge, previousId, renumbered))
+		if (clip.LoadMainTable(id) && clip.MoveInList(OrderGroupId(), m_listOrderScope, up, toEdge, previousId, renumbered))
 		{
 			moved = true;
 			if (!renumbered)

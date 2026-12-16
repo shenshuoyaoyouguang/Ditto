@@ -124,6 +124,7 @@ private:
     CString m_strSQLSearch;
 	CString m_strSearch;
 	std::wstring m_listFilter;
+	std::wstring m_listOrderScope;
 	ARRAY m_restoreSelection;
 	bool m_countReady = false;
     CGroupStatic m_stGroup;

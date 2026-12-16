@@ -182,7 +182,7 @@ public:
 	bool RemoveStickySetting(int parentId);
 	BOOL LoadMainTable(int id);
 	DWORD GenerateCRC();
-	bool MoveInList(int groupId, const std::wstring& filter, bool up, bool toEdge, int previousId, bool& renumbered);
+	bool MoveInList(int groupId, const std::wstring& orderScope, bool up, bool toEdge, int previousId, bool& renumbered);
 	bool SaveFromEditWnd(BOOL bUpdateDesc);
 
 	CStringW GetUnicodeTextFormat();

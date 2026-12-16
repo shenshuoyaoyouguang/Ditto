@@ -985,7 +985,7 @@ bool CClip::AddToDataTable()
 	return true;
 }
 
-bool CClip::MoveInList(int groupId, const std::wstring& filter, bool up, bool toEdge, int previousId, bool& renumbered)
+bool CClip::MoveInList(int groupId, const std::wstring& orderScope, bool up, bool toEdge, int previousId, bool& renumbered)
 {
 	const bool grouped = groupId >= 0;
 	double& stickyOrder = grouped ? m_stickyClipGroupOrder : m_stickyClipOrder;
@@ -996,8 +996,8 @@ bool CClip::MoveInList(int groupId, const std::wstring& filter, bool up, bool to
 		double value = 0;
 		ListQuery::Move move;
 		{
-			const auto sql = toEdge ? ListQuery::MoveEdgeSql(filter, m_id, grouped, sticky, up)
-				: ListQuery::MoveNeighborsSql(filter, m_id, grouped, sticky, up);
+			const auto sql = toEdge ? ListQuery::MoveEdgeSql(orderScope, m_id, grouped, sticky, up)
+				: ListQuery::MoveNeighborsSql(orderScope, m_id, grouped, sticky, up);
 			auto rows = theApp.m_db.execQuery(sql.c_str());
 			if (rows.eof())
 				return false;
@@ -1015,7 +1015,7 @@ bool CClip::MoveInList(int groupId, const std::wstring& filter, bool up, bool to
 			return false;
 		if (move == ListQuery::Move::Renumber)
 		{
-			const auto sql = ListQuery::RenumberMoveSql(groupId, sticky, m_id, neighbor, up);
+			const auto sql = ListQuery::RenumberMoveSql(groupId, sticky, m_id, neighbor, up, orderScope);
 			if (theApp.m_db.execDML(sql.c_str()) == 0)
 				return false;
 			renumbered = true;

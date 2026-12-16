@@ -37,7 +37,7 @@
 | 字体 | rc 写死 MS Shell Dlg / MS Sans Serif；运行时硬编码 Segoe UI；无统一字体服务 | ❌ 三分裂 |
 | 图标资源 | 158 个多 DPI PNG（GDI+ 解码，`GdiImageDrawer` 按 DPI 选档）+ 旧 BMP 工具栏 | ✅ 管线可沿用 |
 
-**核心判断：Ditto 不缺视觉基础设施（comctl6 / PMv2 / GDI+ / 主题引擎 / 自绘控件全家桶都在），缺的是一套统一的设计 token、一套字体服务、和对 14+ 个对话框的主题化覆盖。"XP 感"主要来自对话框层的字体与固定布局，以及主窗口的状态细节（hover、圆角、死字段），而不是来自缺现代框架。**
+**核心判断：Ditto 不缺视觉基础设施（comctl6 / PMv2 / GDI+ / 主题引擎 / 自绘控件全家桶都在），缺的是一套统一的设计 token、一套字体服务、和对 22 个在用对话框/二级窗口类（启用 Friends 页时为 23 个）的主题化覆盖。"XP 感"主要来自对话框层的字体与固定布局，以及主窗口的状态细节（hover、圆角、死字段），而不是来自缺现代框架。**
 
 ### 1.2 主窗口（CQPasteWnd）
 
@@ -306,7 +306,7 @@ class CFluentPropertyPage : public CPropertyPage { /* 同上四件 */ };
 - **迁移方式 = 换基类**：`class COptionsGeneral : public CDialog` → `public CFluentDialog`（`CPropertyPage` 同理），现有 DDX/消息映射不动。改基类后删除各对话框里已有的空 `OnCtlColor`（D3 清理）。
 - rc 里的 `FONT 8, "MS Shell Dlg"` **保留不动**：模板字体只决定初始 DLU→px 换算，运行时 `WM_SETFONT` 覆盖显示字体；这样避免逐个改 20+ 处 rc 引发的布局回归。
 - `CFluentButton` 继续处理已绑定的自绘按钮。`FluentOptionSubclass` 为支持的普通按钮、复选框、单选框和字符串下拉框安装绘制回调，保留控件原有输入与 DDX 绑定。下拉行和选中字段分别更新高度，选中字段至少容纳当前字体。
-- **resize 行为统一**：现状仅 5 个对话框可缩放；基类默认给"右下角按钮组锚定 + 内容区拉伸"的通用 resizer 配置，个别对话框（如 About）关闭缩放。
+- **resize 行为统一**：现状仅 4 个对话框可缩放；基类默认给"右下角按钮组锚定 + 内容区拉伸"的通用 resizer 配置，个别对话框（如 About）关闭缩放。
 
 ### 4.4 `src/FluentButton.h/.cpp` — 三变体按钮
 

@@ -869,6 +869,8 @@
     <ClInclude Include="src\ThemeTokens.h" />
     <ClInclude Include="src\ThemeRefreshPolicy.h" />
     <ClInclude Include="src\ListLayoutMath.h" />
+    <ClInclude Include="src\LayoutMath.h" />
+    <ClInclude Include="src\OptionsLayoutMath.h" />
     <ClInclude Include="src\ToolTipEx.h" />
     <ClInclude Include="src\TrayWnd.h" />
     <ClInclude Include="src\UAC_Helper.h" />

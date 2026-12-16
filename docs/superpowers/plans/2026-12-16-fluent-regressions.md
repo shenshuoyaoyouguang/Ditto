@@ -63,7 +63,7 @@
 - Produces: `CFluentDialog::RefreshThemeColors()` 与 `CFluentPropertyPage::RefreshThemeColors()`：从当前 token 快照重建画刷并重绘窗口及子控件。
 
 - [x] `RefreshOpenWindowsTheme` 通知顶层窗口，设置窗口刷新所有已创建的属性页，包括隐藏页。
-- [x] `test_theme_refresh_policy` 覆盖画刷更新、延迟创建的页面、预览时重新显示粘贴窗口和关闭设置后的主题选择。
+- [x] `test_theme_refresh_policy` 覆盖画刷刷新决策、已创建 Fluent 页面的刷新筛选、预览时重新显示粘贴窗口和关闭设置后的主题选择；实际画刷重建与之后创建的页面不由此策略单测覆盖。
 
 ### Task 3: 侧栏键盘导航
 

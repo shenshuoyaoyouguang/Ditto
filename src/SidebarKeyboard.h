@@ -13,6 +13,11 @@ enum SidebarView
 
 namespace ditto::ui
 {
+inline bool ShouldTypeToSearch(unsigned int ch, bool hasControlAltOrWin)
+{
+	return !hasControlAltOrWin && ch >= 0x20 && !(ch >= 0x7f && ch <= 0x9f);
+}
+
 inline int ActiveSidebarView(int typeFilter, bool starred)
 {
 	if (starred)
