@@ -45,7 +45,12 @@ public:
     HANDLE m_SearchingEvent;
 
 	void SetRowHeight(int height) { m_rowHeight = height; }
-    void SetSearchSql(CString sql, CString countSql) { m_sql = sql; m_countSql = countSql; }
+	void SetSearchSql(const CString& sql, const CString& countSql, const CString& selectionSql)
+	{
+		m_sql = sql;
+		m_countSql = countSql;
+		m_selectionSql = selectionSql;
+	}
 
 protected:
     virtual void OnEvent(int eventId, void *param);
@@ -64,4 +69,6 @@ protected:
 
     CString m_sql;
     CString m_countSql;
+	CString m_selectionSql;
+	unsigned int m_countGeneration = 0;
 };

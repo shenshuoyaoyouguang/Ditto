@@ -15,11 +15,12 @@
 #include "GlobalClips.h"
 #include "WndEx.h"
 #include "EditFrameWnd.h"
-#include "QRCodeViewer.h"
 #include "ToolTipEx.h"
 #include "OptionsSheet.h"
+#include "FluentDialog.h"
 #include "DeleteClipData.h"
 #include "DatabaseUtilities.h"
+#include "ListQueryBuilder.h"
 
 #ifdef _DEBUG
     #define new DEBUG_NEW
@@ -98,9 +99,9 @@ END_MESSAGE_MAP()
 // EnumThreadWindows takes a __stdcall WNDENUMPROC, which a captureless lambda
 // (a __cdecl function pointer) cannot satisfy. Defined up here because the
 // theme handlers below use them long before the old position.
-static BOOL CALLBACK RefreshCaptionColorsProc(HWND hwnd, LPARAM lParam)
+static BOOL CALLBACK RefreshWindowThemeProc(HWND hwnd, LPARAM lParam)
 {
-	CWnd* pWnd = CWnd::FromHandle(hwnd);
+	CWnd* pWnd = CWnd::FromHandlePermanent(hwnd);
 	if (pWnd == NULL)
 		return TRUE;
 
@@ -118,14 +119,39 @@ static BOOL CALLBACK RefreshCaptionColorsProc(HWND hwnd, LPARAM lParam)
 		((CWndEx*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(CEditFrameWnd)))
 		((CEditFrameWnd*)pWnd)->RefreshThemeColors();
-	else if (pWnd->IsKindOf(RUNTIME_CLASS(QRCodeViewer)))
-		((QRCodeViewer*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(CToolTipEx)))
 		((CToolTipEx*)pWnd)->RefreshThemeColors();
 	else if (pWnd->IsKindOf(RUNTIME_CLASS(COptionsSheet)))
 		((COptionsSheet*)pWnd)->RefreshThemeColors();
+	else if (pWnd->IsKindOf(RUNTIME_CLASS(CFluentDialog)))
+		((CFluentDialog*)pWnd)->RefreshThemeColors();
 
 	return TRUE;
+}
+
+ditto::theme::ThemeRefreshPolicy::Selection<CString> CMainFrame::ActiveTheme() const
+{
+	return ditto::theme::ThemeRefreshPolicy::SelectTheme(CGetSetOptions::GetTheme(), m_previewTheme,
+		m_pOptions && m_pOptions->m_themePreviewed);
+}
+
+void CMainFrame::PreviewTheme(const CString& name)
+{
+	m_previewTheme = name;
+	if (m_pOptions)
+		m_pOptions->m_themePreviewed = true;
+	CGetSetOptions::m_Theme.Load(name, false, true);
+	RefreshOpenWindowsTheme();
+}
+
+void CMainFrame::ReloadActiveTheme()
+{
+	CGetSetOptions::m_Theme.Load(ActiveTheme().name, false, true);
+}
+
+void CMainFrame::RefreshOpenWindowsTheme()
+{
+	EnumThreadWindows(::GetCurrentThreadId(), RefreshWindowThemeProc, 0);
 }
 
 static BOOL CALLBACK RedrawTopLevelProc(HWND hwnd, LPARAM lParam)
@@ -591,55 +617,15 @@ void CMainFrame::DoFirstTenPositionsPaste(int nPos)
 {
     try
 	{
-		CString csSort = _T("");
-		CString strFilter = _T("");
-		bool pastedFromGroup = false;
-
-		if (theApp.m_GroupID < 0 ||
-			CGetSetOptions::GetUseUISelectedGroupForLastTenCopies() == FALSE)
-		{
-			//do not change this this directly relates to the views in the Main table
-			csSort = "Main.bIsGroup ASC, "
-				"Main.stickyClipOrder DESC, "
-				"Main.clipOrder DESC";
-
-			if (CGetSetOptions::m_bShowAllClipsInMainList)
-			{
-				if (CGetSetOptions::GetShowGroupsInMainList())
-				{
-					//found to be slower on large databases
-					strFilter = "((Main.bIsGroup = 1 AND Main.lParentID = -1) OR Main.bIsGroup = 0)";
-				}
-				else
-				{
-					strFilter = "(Main.bIsGroup = 0)";
-				}
-			}
-			else
-			{
-				strFilter = "((Main.bIsGroup = 1 AND Main.lParentID = -1) OR (Main.bIsGroup = 0 AND Main.lParentID = -1))";
-			}
-		}
-		else
-		{
-			pastedFromGroup = true;
-
-			//do not change this this directly relates to the views in the Main table
-			csSort = "Main.bIsGroup ASC, "
-				"Main.stickyClipGroupOrder DESC, "
-				"Main.clipGroupOrder DESC";
-			
-			if (theApp.m_GroupID >= 0)
-			{
-				strFilter.Format(_T("Main.lParentID = %d"), theApp.m_GroupID);
-			}
-		}
-
-		CString query = StrF(_T("SELECT lID, bIsGroup FROM Main WHERE %s ORDER BY %s LIMIT 1 OFFSET %d"), strFilter, csSort, nPos);
+		const bool pastedFromGroup = theApp.m_GroupID >= 0 && CGetSetOptions::GetUseUISelectedGroupForLastTenCopies();
+		const auto view = ListQuery::BaseViewSql(false, pastedFromGroup ? theApp.m_GroupID : -1,
+			CGetSetOptions::m_bShowAllClipsInMainList != FALSE, CGetSetOptions::GetShowGroupsInMainList() != FALSE);
+		CString query = StrF(_T("SELECT lID FROM Main WHERE %s ORDER BY %s LIMIT 1 OFFSET %d"),
+			view.filter.c_str(), view.sort.c_str(), nPos);
 
 		Log(StrF(_T("Doing Last Ten Paste, Index: %d Query: %s"), nPos, query));
 
-		CppSQLite3Query q = theApp.m_db.execQueryEx(query);
+		CppSQLite3Query q = theApp.m_db.execQuery(query);
 
         if(q.eof() == false)
         {
@@ -892,11 +878,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 		case SET_WINDOWS_THEME_TIMER:
 		{
 			KillTimer(SET_WINDOWS_THEME_TIMER);
-			auto theme = CGetSetOptions::GetTheme();
-
-			// the fluent pair follows the windows light/dark app setting,
-			// other themes keep the user's explicit choice
-			bool bFluentPair = (theme == _T("Fluent Light") || theme == _T("Fluent Dark"));
+			auto [theme, bFluentPair] = ActiveTheme();
 			bool bModeChanged = false;
 			if (bFluentPair)
 			{
@@ -930,7 +912,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				// The paste window is rebuilt, but the other top level windows are
 				// not -- they cache their caption colours at creation time, so
 				// without this they stay on the old palette (half light, half dark).
-				EnumThreadWindows(::GetCurrentThreadId(), RefreshCaptionColorsProc, 0);
+				RefreshOpenWindowsTheme();
 			}
 		}
 		break;
@@ -1328,7 +1310,7 @@ void CMainFrame::OnFirstOption()
 
 		if(m_pOptions != NULL)
 		{
-			((COptionsSheet*)m_pOptions)->SetNotifyWnd(m_hWnd);
+			m_pOptions->SetNotifyWnd(m_hWnd);
 			m_pOptions->Create();
 			m_pOptions->ShowWindow(SW_SHOW);
 		}
@@ -1373,13 +1355,15 @@ LRESULT CMainFrame::OnOptionsClosed(WPARAM wParam, LPARAM lParam)
 	delete m_pOptions;
 	m_pOptions = NULL;
 
-	if (themeChanged)
+	// 预览会改写内存主题，取消时也需要恢复已保存的选择。
+	if (ditto::theme::ThemeRefreshPolicy::ReloadOnClose(themeChanged != FALSE, lParam != 0))
 	{
 		CGetSetOptions::m_Theme.Load(CGetSetOptions::GetTheme());
-
-		m_quickPaste.CloseQPasteWnd();
+		if (themeChanged)
+			m_quickPaste.CloseQPasteWnd();
+		RefreshOpenWindowsTheme();
 	}
-	else
+	if (!themeChanged)
 	{
 		if (m_quickPaste.m_pwndPaste != NULL)
 		{
@@ -1587,12 +1571,12 @@ LRESULT CMainFrame::OnDwmColorizationColorChanged(WPARAM wParam, LPARAM lParam)
 	// An accent-only change: no light/dark flip, so the paste window must not be
 	// rebuilt. CTheme::Load with bCheckLastWriteTime takes the unchanged-file
 	// path, which re-resolves the "accent" alias against the new system accent.
-	CGetSetOptions::m_Theme.Load(CGetSetOptions::GetTheme(), false, true);
+	ReloadActiveTheme();
 
 	// The top level windows (paste, edit frame, description popup, qr viewer,
 	// tooltip) cache their caption colours at creation time, so an accent-only
 	// change has to be pushed to them as well or they keep the old palette.
-	EnumThreadWindows(::GetCurrentThreadId(), RefreshCaptionColorsProc, 0);
+	RefreshOpenWindowsTheme();
 	EnumThreadWindows(::GetCurrentThreadId(), RedrawTopLevelProc, 0);
 
 	return 0;

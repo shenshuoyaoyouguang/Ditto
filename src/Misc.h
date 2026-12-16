@@ -197,10 +197,6 @@ CString InternetEncode(CString text);
 
 CString GetProcessName(HWND hWnd, DWORD processId = 0);
 
-void DeleteParamFromRTF(CStringA &test, CStringA find, bool searchForTrailingDigits);
-
-bool RemoveRTFSection(CStringA &str, CStringA section);
-
 CString NewGuidString();
 
 CString FolderPath(int folderId);

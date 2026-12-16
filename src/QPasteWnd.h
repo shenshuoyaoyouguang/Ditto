@@ -8,6 +8,7 @@
 #include "AlphaBlend.h"
 #include "Sqlite\CppSQLite3.h"
 #include <vector>
+#include <string>
 #include <list>
 #include <map>
 #include <afxmt.h>
@@ -51,41 +52,13 @@ public:
     bool m_bHasShortCut;
     bool m_bHasParent;
     CString m_QuickPaste;
-	double m_clipOrder;
-	double m_clipGroupOrder;
-	double m_stickyClipOrder;
-	double m_stickyClipGroupOrder;
+	double m_clipOrder = 0;
+	double m_clipGroupOrder = 0;
+	double m_stickyClipOrder = INVALID_STICKY;
+	double m_stickyClipGroupOrder = INVALID_STICKY;
 	__int64 m_dateCopied;
 	__int64 m_datePasted;
 
-	static bool SortDesc(const CMainTable& d1, const CMainTable& d2)
-	{
-		double d1StickyOrder = d1.m_stickyClipOrder;
-		double d2StickyOrder = d2.m_stickyClipOrder;		
-
-		if (d1StickyOrder != d2StickyOrder)
-			return d1StickyOrder > d2StickyOrder;
-
-		if (d1.m_bIsGroup != d2.m_bIsGroup)
-			return d1.m_bIsGroup < d2.m_bIsGroup;
-
-		return d1.m_clipOrder > d2.m_clipOrder;
-	}
-
-	static bool GroupSortDesc(const CMainTable& d1, const CMainTable& d2)
-	{
-		double d1StickyOrder = d1.m_stickyClipGroupOrder;
-
-		double d2StickyOrder = d2.m_stickyClipGroupOrder;
-
-		if (d1StickyOrder != d2StickyOrder)
-			return d1StickyOrder > d2StickyOrder;
-
-		if (d1.m_bIsGroup != d2.m_bIsGroup)
-			return d1.m_bIsGroup < d2.m_bIsGroup;
-
-		return d1.m_clipGroupOrder > d2.m_clipGroupOrder;
-	}
 };
 
 
@@ -147,12 +120,14 @@ private:
     CAlphaBlend m_Alpha;
 	//CEditWithButton m_search;
 	CSymbolEdit m_search;
-    CFont m_SearchFont;
     bool m_bHideWnd;
     CString m_strSQLSearch;
 	CString m_strSearch;
+	std::wstring m_listFilter;
+	std::wstring m_listOrderScope;
+	ARRAY m_restoreSelection;
+	bool m_countReady = false;
     CGroupStatic m_stGroup;
-    CFont m_groupFont;
     CString m_Title;
 	// Declared before the group tree on purpose: the tree gets re-parented into
 	// the sidebar, and members are destroyed in reverse declaration order, so the
@@ -175,7 +150,8 @@ public:
     // under m_CritSection. Privatizing needs a lock-protocol redesign,
     // so it is deferred, not done here.
     long m_lRecordCount;
-    bool m_bStopQuery;
+    bool m_bStopQuery = false;
+	unsigned int m_listGeneration = 0;
     bool m_bHandleSearchTextChange;
     bool m_bModifersMoveActive;
 
@@ -209,7 +185,7 @@ public:
 
     void RefreshNc();
     void UpdateStatus(bool bRepaintImmediately = false); // regenerates the status (caption) text
-    BOOL FillList(CString csSQLSearch = "");
+    BOOL FillList(CString csSQLSearch = "", const ARRAY* selection = nullptr);
     BOOL HideQPasteWindow(bool releaseFocus, BOOL clearSearchData = -1);
     BOOL ShowQPasteWindow(BOOL bFillList = TRUE);
     void MoveControls();
@@ -278,7 +254,6 @@ public:
 	bool DoActionToggleDescriptionWordWrap();
 	bool DoActionApplyLastSearch();
 	bool DoActionToggleSearchMethod();
-	bool DoActionPasteScript(CString scriptGuid);
 	bool DoActionMoveSelectionUp();
 	bool DoModifierActiveActionSelectionUp();
 	bool DoModifierActiveActionSelectionDown();
@@ -298,7 +273,6 @@ public:
 	bool DoClipCompare();
 	bool DoSelectLeftSideCompare();
 	bool DoSelectRightSideAndDoCompare();
-	bool DoExportToQRCode();
 	bool DoExportToTextFile();
 	bool DoExportToGoogleTranslate();
 	bool DoExportToWebSearch();
@@ -306,10 +280,9 @@ public:
 	bool DoPasteAsImage();
 	bool DoExportToBitMapFile();
 	bool DoSaveCurrentClipboard();
-	bool DoMoveClipDown();
-	bool DoMoveClipUp();
-	bool DoMoveClipTOP();
-	bool DoMoveClipLast();
+	int OrderGroupId() const;
+	void SortCachedClips(ARRAY& ids, bool reload = false);
+	bool DoMoveClip(bool up, bool toEdge = false);
 	bool DoFilterOnSelectedClip();
 	bool DoPasteUpperCase();
 	bool DoPasteCamelCase();
@@ -350,6 +323,7 @@ public:
 	void RefreshScrollBarColors();
 	// Refresh all theme colors (caption, scrollbars, etc.)
 	void RefreshThemeColors();
+	void UpdateThemeFonts();
 	bool DoActionEmailToAttachContent();
 	bool DoActionSlugify();
 	bool DoCopySelection();
@@ -439,7 +413,6 @@ protected:
     afx_msg void OnMenuSenttoFriendTwelve();
     afx_msg void OnMenuSenttoFriendTwo();
     afx_msg void OnMenuSenttoFriendone();
-    afx_msg void OnMenuSenttoPromptforip();
     afx_msg void OnMenuGroupsMovetogroup();
     afx_msg void OnMenuPasteplaintextonly();
     afx_msg void OnMenuHelp();
@@ -503,9 +476,7 @@ protected:
     afx_msg void OnMenuNewclip();
     afx_msg void OnUpdateMenuEdititem(CCmdUI *pCmdUI);
     afx_msg void OnUpdateMenuNewclip(CCmdUI *pCmdUI);
-    afx_msg void OnAddinSelect(UINT id);
 	afx_msg void OnCustomSendToFriend(UINT idIn);
-	afx_msg void OnChaiScriptPaste(UINT idIn);
     afx_msg LRESULT OnSelectAll(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnShowHideScrollBar(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnUpdateScrollBar(WPARAM wParam, LPARAM lParam);

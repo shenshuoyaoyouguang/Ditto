@@ -61,9 +61,6 @@ void CQPasteWndThread::OnEvent(int eventId, void *param)
 // THREAD-BOUNDARY FOLLOW-UPS (deliberately NOT fixed in this change).
 // Ad-hoc UI-thread DB hits found by inspection; each blocks the message
 // pump while SQLite runs. Left for later tasks -- see the report.
-//   - CQPasteWnd::OnMenuGoToEntry (QPasteWnd.cpp ~7209/7252/7270): key fetch
-//     + ordered rank query + COUNT-fallback COUNT all run on the UI thread,
-//     then FillList + a 5s message-pumping wait on m_SearchingEvent.
 //   - Tooltip/status single-row SELECT (~1321) and clip-property SELECTs
 //     (~4320, ~6057): PK lookups, cheap but synchronous on the UI thread.
 //   - ~15 CClip::LoadMainTable/LoadFormats call sites on paste/property
@@ -72,15 +69,6 @@ void CQPasteWndThread::OnEvent(int eventId, void *param)
 //   - OnLoadAccelerators/OnUnloadAccelerators refresh the list accelerators
 //     (UI CWnd state: m_Accels + registry reads) from the worker thread.
 //     Pre-existing; needs a UI-thread marshal, not done here.
-//     Pre-existing; needs a UI-thread marshal, not done here.
-//   - SetSearchSql writes m_sql/m_countSql with no lock while the worker
-//     copies them (same as before this change); do not add string-compare
-//     staleness guards without first putting the writer under m_CritSection.
-//   - HideQPasteWindow/OnRefreshView clear m_listItems + SetItemCountEx(0)
-//     after waiting on m_SearchingEvent WITHOUT pumping messages, so an
-//     already-queued NM_SET_LIST_COUNT is still dispatched afterwards and
-//     sets a stale count on an empty list. Pre-existing window, unchanged
-//     by making COUNT async (same single-sender FIFO as before).
 void CQPasteWndThread::OnSetListCount(void *param)
 {
     CQPasteWnd *pasteWnd = (CQPasteWnd*)param;
@@ -92,73 +80,59 @@ void CQPasteWndThread::OnSetListCount(void *param)
     ResetEvent(m_SearchingEvent);
     long lTick = GetTickCount();
 
-	CString countSQL = m_countSql;
+	CString countSQL, selectionSQL;
+	{
+		ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
+		if (pasteWnd->m_listGeneration != m_countGeneration || pasteWnd->m_bStopQuery)
+		{
+			if (pasteWnd->m_loadItems.empty())
+				SetEvent(m_SearchingEvent);
+			return;
+		}
+		countSQL = m_countSql;
+		selectionSQL = m_selectionSql;
+	}
 
     long lRecordCount = 0;
-
-    // Set false only on the stale-drop path that has a newer LOAD queued
-    // behind this COUNT (see below). Declared before try so the exception
-    // path still signals -- a failed COUNT must not leave waiters stranded.
-    bool signalCompletion = true;
 
     try
     {
         lRecordCount = theApp.m_db.execScalar(countSQL);
-        // Stale-result guard (existing protocol only, no new state): if a
-        // newer FillList/Hide set m_bStopQuery after this COUNT was queued,
-        // this count belongs to an older search -- drop the post. Both sides
-        // use pasteWnd->m_CritSection, so this read is synchronized with the
-        // writers. Dropped is always safe: the newer search queues its own
-        // COUNT behind its page load. If the newer LOAD already reset the
-        // flag, we may still post a stale count, but single-sender PostMessage
-        // FIFO guarantees the newer COUNT lands after it -- the UI converges.
-        //
-        // Completion signaling is tied to the current generation: when stale
-        // AND a newer LOAD is still queued (m_loadItems non-empty), skip the
-        // trailing SetEvent so a waiter (GoToEntry's pump-wait) is not
-        // released on this stale generation with zero/provisional rows --
-        // the queued LOAD -> COUNT handoff keeps the event reset across and
-        // signals on the generation the waiter actually waits for. When stale
-        // with an empty queue, the stop came from HideQPasteWindow (1016) /
-        // OnRefreshView (1443), which wait on this event WITHOUT queueing a
-        // newer generation, so still SetEvent to release them promptly
-        // instead of forcing their 5s timeout. Single worker thread means a
-        // queued LOAD cannot run concurrently with this COUNT, so an empty
-        // queue provably means no newer generation is owed a signal, and
-        // every skip is covered by the later generation's Set.
-        bool stale = false;
-        bool newerLoadPending = false;
-        {
-            ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
-            stale = pasteWnd->m_bStopQuery;
-            if (stale)
-            {
-                newerLoadPending = !pasteWnd->m_loadItems.empty();
-            }
-        }
-        if (stale)
-        {
-            if (newerLoadPending)
-            {
-                Log(_T("Dropping stale list count without signaling, newer load pending"));
-                signalCompletion = false;
-            }
-            else
-            {
-                Log(_T("Dropping stale list count, no newer load (hide/cancel) - signaling"));
-            }
-        }
-        else
-        {
-            ::PostMessage(pasteWnd->m_hWnd, NM_SET_LIST_COUNT, lRecordCount, 0);
-        }
+		try
+		{
+			if (!selectionSQL.IsEmpty())
+			{
+				auto rows = theApp.m_db.execQuery(selectionSQL);
+				while (!rows.eof())
+				{
+					const int index = rows.getIntField(0);
+					CMainTable table;
+					CQPasteWnd::FillMainTable(table, rows);
+					{
+						ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
+						if (m_countGeneration != pasteWnd->m_listGeneration || pasteWnd->m_bStopQuery)
+							break;
+						if (index >= 0 && index < lRecordCount)
+						{
+							if (static_cast<size_t>(index) >= pasteWnd->m_listItems.size())
+								pasteWnd->m_listItems.resize(index + 1);
+							pasteWnd->m_listItems[index] = table;
+						}
+					}
+					rows.nextRow();
+				}
+			}
+		}
+		CATCH_SQLITE_EXCEPTION
+		::PostMessage(pasteWnd->m_hWnd, NM_SET_LIST_COUNT, lRecordCount, m_countGeneration);
     }
     CATCH_SQLITE_EXCEPTION 
 
-    if (signalCompletion)
-    {
-        SetEvent(m_SearchingEvent);
-    }
+	{
+		ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
+		if (m_countGeneration == pasteWnd->m_listGeneration || pasteWnd->m_loadItems.empty())
+			SetEvent(m_SearchingEvent);
+	}
 
     Log(StrF(_T("Set list count = %d, time = %d"), lRecordCount, GetTickCount() - lTick));
 }
@@ -180,7 +154,8 @@ void CQPasteWndThread::OnLoadItems(void *param)
 	    int loadItemsIndex = 0;
 	    int loadItemsCount = 0;
 	    int loadCount = 0;
-		CString localSql = m_sql;
+		CString localSql;
+		unsigned int generation = 0;
 	    bool clearFirstLoadItem = false;
 		bool firstLoad = false;
 		int listSize = 0;
@@ -189,6 +164,8 @@ void CQPasteWndThread::OnLoadItems(void *param)
 
 		    if(pasteWnd->m_loadItems.size() > 0)
 		    {
+				generation = pasteWnd->m_listGeneration;
+				localSql = m_sql;
 				firstLoad = (pasteWnd->m_loadItems.begin()->x == -1);
 		        loadItemsIndex = max(pasteWnd->m_loadItems.begin()->x, 0);
 		        loadItemsCount = pasteWnd->m_loadItems.begin()->y - pasteWnd->m_loadItems.begin()->x;
@@ -220,6 +197,8 @@ void CQPasteWndThread::OnLoadItems(void *param)
 
 					{
 						ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
+						if (generation != pasteWnd->m_listGeneration || pasteWnd->m_bStopQuery)
+							break;
 
 						if (pos < pasteWnd->m_listItems.size())
 						{
@@ -254,12 +233,6 @@ void CQPasteWndThread::OnLoadItems(void *param)
 						}
 					}
 
-					if(pasteWnd->m_bStopQuery)
-					{
-						Log(StrF(_T("StopQuery called exiting filling cache count = %d"), loadItemsIndex));
-						break;
-					}
-
 					q.nextRow();
 
 					if(firstLoad == false)
@@ -281,6 +254,15 @@ void CQPasteWndThread::OnLoadItems(void *param)
 			DWORD countCount = 0;
 			DWORD acceleratorCount = 0;
 
+			{
+				ATL::CCritSecLock lock(pasteWnd->m_CritSection.m_sect);
+				// 旧页面既不能写回结果，也不能移除新查询的第一项。
+				if (generation != pasteWnd->m_listGeneration)
+					continue;
+				pasteWnd->m_loadItems.pop_front();
+				if (pasteWnd->m_bStopQuery)
+					break;
+			}
 			if(firstLoad)
 			{
 				// First-load COUNT is non-blocking: the page window above is
@@ -297,6 +279,7 @@ void CQPasteWndThread::OnLoadItems(void *param)
 				// search resets to 0 in FillList before its own -2/COUNT pair.
 				::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, -2, 0);
 
+				m_countGeneration = generation;
 				FireSetListCount();
 				FireLoadAccelerators();
 				firedAsyncCount = true;
@@ -309,13 +292,6 @@ void CQPasteWndThread::OnLoadItems(void *param)
 				else
 				{
 					::PostMessage(pasteWnd->m_hWnd, NM_REFRESH_ROW, -1, 0);
-				}
-
-				if(clearFirstLoadItem)
-				{
-					ATL::CCritSecLock csLock(pasteWnd->m_CritSection.m_sect);
-
-					pasteWnd->m_loadItems.erase(pasteWnd->m_loadItems.begin());
 				}
 
 				Log(StrF(_T("Load items End count = %d, Total Time = %d, LoadItems: %d, Count: %d, Accel: %d"), loadCount, GetTickCount() - startTick, loadCount, countCount, acceleratorCount));
@@ -333,12 +309,7 @@ void CQPasteWndThread::OnLoadItems(void *param)
 		}
 	}
 
-    // If first-load queued COUNT async, its handler Reset/Sets the event
-    // around itself, so skip the Set here: the event stays reset across the
-    // LOAD -> COUNT handoff and waiters (GoToEntry, HideQPasteWindow) cannot
-    // wake on the provisional page and mistake it for a complete search.
-    // No deadlock: every waiter uses a timeout, and the queued COUNT always
-    // runs next unless the thread is stopped (whose waiters time out too).
+    // 首屏加载完成后由 COUNT 通知等待中的窗口。
     if (firedAsyncCount == false)
     {
         SetEvent(m_SearchingEvent);
